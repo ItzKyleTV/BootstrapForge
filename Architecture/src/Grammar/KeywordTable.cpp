@@ -25,6 +25,7 @@ namespace BootstrapForge::Architecture::Grammar
             Keyword{ "generator", TokenKind::KeywordGenerator },
 
             Keyword{ "create", TokenKind::KeywordCreate },
+            Keyword{ "add", TokenKind::KeywordAdd },
             Keyword{ "modify", TokenKind::KeywordModify },
             Keyword{ "remove", TokenKind::KeywordRemove },
             Keyword{ "rename", TokenKind::KeywordRename },

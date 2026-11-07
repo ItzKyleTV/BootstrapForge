@@ -23,6 +23,13 @@ namespace BootstrapForge::Infrastructure::Generation
         Stop
     };
 
+    enum class RemovalDecision
+    {
+        Delete,
+        Skip,
+        Stop
+    };
+
     struct GenerationStepResult
     {
         std::filesystem::path RelativePath;
@@ -50,11 +57,16 @@ namespace BootstrapForge::Infrastructure::Generation
             const std::filesystem::path&,
             const std::string&)>;
 
+        using RemovalHandler = std::function<RemovalDecision(
+            const std::filesystem::path&,
+            const std::string&)>;
+
         [[nodiscard]]
         GenerationExecutionReport Execute(
             const Application::Generation::GenerationPlan& plan,
             const std::filesystem::path& workspaceRoot,
             const CollisionHandler& onCollision,
-            const FailureHandler& onFailure) const;
+            const FailureHandler& onFailure,
+            const RemovalHandler& onRemoval = {}) const;
     };
 }

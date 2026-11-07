@@ -1,0 +1,28 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <ClCompile Include="C:\EndlessProjects\BootstrapForge\out\build\vs2022-release\_deps\blake3-src\c\blake3.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\EndlessProjects\BootstrapForge\out\build\vs2022-release\_deps\blake3-src\c\blake3_dispatch.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\EndlessProjects\BootstrapForge\out\build\vs2022-release\_deps\blake3-src\c\blake3_portable.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="C:\EndlessProjects\BootstrapForge\out\build\vs2022-release\_deps\blake3-src\c\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <MASM Include="C:\EndlessProjects\BootstrapForge\out\build\vs2022-release\_deps\blake3-src\c\blake3_avx2_x86-64_windows_msvc.asm" />
+    <MASM Include="C:\EndlessProjects\BootstrapForge\out\build\vs2022-release\_deps\blake3-src\c\blake3_avx512_x86-64_windows_msvc.asm" />
+    <MASM Include="C:\EndlessProjects\BootstrapForge\out\build\vs2022-release\_deps\blake3-src\c\blake3_sse2_x86-64_windows_msvc.asm" />
+    <MASM Include="C:\EndlessProjects\BootstrapForge\out\build\vs2022-release\_deps\blake3-src\c\blake3_sse41_x86-64_windows_msvc.asm" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{AFE6459A-1ADD-3B02-8E85-2CA63FB5329E}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

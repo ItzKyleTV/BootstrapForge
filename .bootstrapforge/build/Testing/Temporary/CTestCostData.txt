@@ -1,5 +1,5 @@
-BootstrapForge.ReconciliationIntegrationTests 3 0.0185433
-BootstrapForge.ArchitectureParserTests 2 0.0164516
-BootstrapForge.GenerationTests 2 0.0502823
-BootstrapForge.CodePackageTests 1 0.0935734
+BootstrapForge.ReconciliationIntegrationTests 7 0.00309131
+BootstrapForge.ArchitectureParserTests 6 0.00238035
+BootstrapForge.GenerationTests 6 0.0112985
+BootstrapForge.CodePackageTests 5 0.00628322
 ---

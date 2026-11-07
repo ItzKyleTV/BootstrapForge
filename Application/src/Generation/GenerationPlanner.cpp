@@ -74,6 +74,46 @@ namespace BootstrapForge::Application::Generation
                 segment.filename() == segment;
         }
 
+        bool AddFileEntry(
+            const std::string& name,
+            std::optional<std::string> content,
+            const Architecture::Parsing::SourceSpan& span,
+            GenerationEntryKind kind,
+            const std::filesystem::path& parent,
+            std::vector<GenerationPlanEntry>& entries,
+            std::map<std::string, GenerationEntryKind>& destinations,
+            Architecture::Diagnostics::DiagnosticEngine& diagnostics)
+        {
+            if (!IsSafeSegment(name))
+            {
+                diagnostics.Error(
+                    span,
+                    kind == GenerationEntryKind::RemoveFile
+                        ? "Invalid or unsafe file removal name: '" + name + "'."
+                        : "Invalid or unsafe generated file name: '" + name + "'.");
+                return false;
+            }
+
+            const std::filesystem::path filePath =
+                parent / PathFromUtf8(name);
+            const std::string key = FoldCase(filePath.generic_string());
+            if (!destinations.emplace(key, kind).second)
+            {
+                diagnostics.Error(
+                    span,
+                    "Duplicate case-insensitive generation destination: '" +
+                        filePath.generic_string() + "'.");
+                return false;
+            }
+
+            entries.push_back(GenerationPlanEntry{
+                kind,
+                filePath,
+                std::move(content),
+                span});
+            return true;
+        }
+
         bool AddContainer(
             const Architecture::AST::GenerationContainerNode& container,
             const std::filesystem::path& parent,
@@ -128,7 +168,9 @@ namespace BootstrapForge::Application::Generation
 
                 const auto* file =
                     dynamic_cast<const Architecture::AST::FileNode*>(child.get());
-                if (file == nullptr)
+                const auto* removeFile =
+                    dynamic_cast<const Architecture::AST::RemoveFileNode*>(child.get());
+                if (file == nullptr && removeFile == nullptr)
                 {
                     diagnostics.Error(
                         child->Span(),
@@ -136,34 +178,32 @@ namespace BootstrapForge::Application::Generation
                     return false;
                 }
 
-                const std::string& fileName = file->Name();
-                if (!IsSafeSegment(fileName))
+                const bool removing = removeFile != nullptr;
+                const std::string& fileName = removing
+                    ? removeFile->Name()
+                    : file->Name();
+                const auto& span = removing
+                    ? removeFile->Span()
+                    : file->Span();
+                const auto content = removing
+                    ? std::optional<std::string>{}
+                    : std::optional<std::string>{
+                        file->Content().value_or(std::string{})};
+
+                if (!AddFileEntry(
+                    fileName,
+                    content,
+                    span,
+                    removing
+                        ? GenerationEntryKind::RemoveFile
+                        : GenerationEntryKind::File,
+                    relative,
+                    entries,
+                    destinations,
+                    diagnostics))
                 {
-                    diagnostics.Error(
-                        file->Span(),
-                        "Invalid or unsafe generated file name: '" + fileName + "'.");
                     return false;
                 }
-
-                const std::filesystem::path filePath = relative / PathFromUtf8(fileName);
-                std::string fileKey = FoldCase(filePath.generic_string());
-                const auto [fileFound, fileInserted] = destinations.emplace(
-                    fileKey, GenerationEntryKind::File);
-                static_cast<void>(fileFound);
-                if (!fileInserted)
-                {
-                    diagnostics.Error(
-                        file->Span(),
-                        "Duplicate case-insensitive generation destination: '" +
-                            filePath.generic_string() + "'.");
-                    return false;
-                }
-
-                entries.push_back(GenerationPlanEntry{
-                    GenerationEntryKind::File,
-                    filePath,
-                    file->Content().value_or(std::string{}),
-                    file->Span()});
             }
 
             return true;
@@ -182,30 +222,36 @@ namespace BootstrapForge::Application::Generation
             if (const auto* file =
                 dynamic_cast<const Architecture::AST::FileNode*>(child.get()))
             {
-                if (!IsSafeSegment(file->Name()))
-                {
-                    diagnostics.Error(
-                        file->Span(),
-                        "Invalid or unsafe generated file name: '" + file->Name() + "'.");
-                    return std::nullopt;
-                }
-
-                const std::filesystem::path filePath = PathFromUtf8(file->Name());
-                const std::string fileKey = FoldCase(filePath.generic_string());
-                if (!destinations.emplace(fileKey, GenerationEntryKind::File).second)
-                {
-                    diagnostics.Error(
-                        file->Span(),
-                        "Duplicate case-insensitive generation destination: '" +
-                            filePath.generic_string() + "'.");
-                    return std::nullopt;
-                }
-
-                entries.push_back(GenerationPlanEntry{
-                    GenerationEntryKind::File,
-                    filePath,
+                if (!AddFileEntry(
+                    file->Name(),
                     file->Content().value_or(std::string{}),
-                    file->Span()});
+                    file->Span(),
+                    GenerationEntryKind::File,
+                    {},
+                    entries,
+                    destinations,
+                    diagnostics))
+                {
+                    return std::nullopt;
+                }
+                continue;
+            }
+
+            if (const auto* removeFile =
+                dynamic_cast<const Architecture::AST::RemoveFileNode*>(child.get()))
+            {
+                if (!AddFileEntry(
+                    removeFile->Name(),
+                    std::nullopt,
+                    removeFile->Span(),
+                    GenerationEntryKind::RemoveFile,
+                    {},
+                    entries,
+                    destinations,
+                    diagnostics))
+                {
+                    return std::nullopt;
+                }
                 continue;
             }
 

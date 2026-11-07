@@ -7,6 +7,7 @@
 #include <BootstrapForge/Infrastructure/Generation/GenerationExecutor.hpp>
 #include <BootstrapForge/Tests/TestSupport.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
@@ -266,6 +267,48 @@ int answer() {
             "unquoted name characters and spacing should be preserved");
     }
 
+    void TestUnderscoresAndMarkdownEscapeDiagnostic()
+    {
+        Application::Generation::GenerationPlan plan;
+        std::string error;
+        BootstrapForge::Tests::Require(
+            BuildPlan(
+                "generate { branch(.github) { folder(PULL_REQUEST_TEMPLATE) { file(feature_request.md) } } }",
+                plan,
+                error),
+            "literal underscores should parse and plan: " + error);
+        bool foundExpectedFile = false;
+        for (const auto& entry : plan.Entries())
+        {
+            if (entry.RelativePath.generic_string() ==
+                ".github/PULL_REQUEST_TEMPLATE/feature_request.md")
+            {
+                foundExpectedFile = true;
+                break;
+            }
+        }
+        BootstrapForge::Tests::Require(
+            foundExpectedFile,
+            "literal underscores should be preserved in generated paths");
+
+        const std::string escapedSource =
+            R"(generate { branch(.github) { folder(PULL\_REQUEST_TEMPLATE) {} } })";
+        Architecture::Grammar::Grammar grammar;
+        Architecture::Diagnostics::DiagnosticEngine diagnostics;
+        Architecture::Parsing::GenerateCommandParser parser(
+            grammar,
+            diagnostics,
+            escapedSource);
+        const auto command = parser.Parse();
+        BootstrapForge::Tests::Require(
+            command == nullptr && diagnostics.HasErrors(),
+            "Markdown-escaped underscores should be rejected before generation");
+        BootstrapForge::Tests::Require(
+            diagnostics.Diagnostics().Diagnostics().front().Message().find(
+                "Write underscores literally") != std::string::npos,
+            "escaped underscore diagnostics should explain the correction");
+    }
+
     void TestDirectRootPathAndFileGeneration()
     {
         Application::Generation::GenerationPlan pathPlan;
@@ -521,6 +564,198 @@ int answer() {
             BootstrapForge::Tests::Require(!std::filesystem::exists(workspace.Path() / "Survivor"), "stop must not run later operations");
         }
     }
+
+    void TestAddAndRemoveFileCommands()
+    {
+        Application::Generation::GenerationPlan plan;
+        std::string error;
+        BootstrapForge::Tests::Require(BuildPlan(
+            "generate { branch(Engine) { subbranch(src) { "
+            "add file(New.cpp) = \"\"\"int added = 1;\"\"\" "
+            "remove file(Old.cpp) } } }",
+            plan, error), "add/remove command should build: " + error);
+
+        bool foundAdded = false;
+        bool foundRemoved = false;
+        for (const auto& entry : plan.Entries())
+        {
+            if (entry.RelativePath.generic_string() == "Engine/src/New.cpp")
+            {
+                foundAdded = entry.Kind ==
+                        Application::Generation::GenerationEntryKind::File &&
+                    entry.Content == std::optional<std::string>("int added = 1;");
+            }
+            if (entry.RelativePath.generic_string() == "Engine/src/Old.cpp")
+            {
+                foundRemoved = entry.Kind ==
+                    Application::Generation::GenerationEntryKind::RemoveFile;
+            }
+        }
+        BootstrapForge::Tests::Require(foundAdded, "add file should preserve the exact destination and content");
+        BootstrapForge::Tests::Require(foundRemoved, "remove file should remain a distinct plan action");
+
+        Application::Generation::GenerationPlan editable;
+        editable.AddEntry({
+            Application::Generation::GenerationEntryKind::File,
+            "first.txt",
+            std::string{},
+            {}});
+        editable.AddEntry({
+            Application::Generation::GenerationEntryKind::File,
+            "second.txt",
+            std::string{},
+            {}});
+        BootstrapForge::Tests::Require(
+            editable.RemoveEntry(0) && editable.Entries().size() == 1 &&
+                editable.Entries().front().RelativePath == "second.txt",
+            "preview edits should be able to remove a selected file operation from the plan");
+        BootstrapForge::Tests::Require(
+            !editable.RemoveEntry(1),
+            "removing an out-of-range plan row should be rejected");
+    }
+
+    void TestRemoveFilePreviewConfirmationAndStaleProtection()
+    {
+        Application::Generation::GenerationPlan plan;
+        std::string error;
+        BootstrapForge::Tests::Require(BuildPlan(
+            "generate { branch(Data) { folder(Reports) { "
+            "remove file(Old.txt) } } branch(Later) {} }",
+            plan, error), "removal plan should build: " + error);
+
+        Infrastructure::Generation::GenerationExecutor executor;
+        {
+            TemporaryDirectory workspace;
+            const auto target = workspace.Path() / "Data" / "Reports" / "Old.txt";
+            WriteAll(target, "review these contents");
+            bool previewed = false;
+            const auto report = executor.Execute(
+                plan,
+                workspace.Path(),
+                {},
+                [](const auto&, const std::string&)
+                {
+                    return Infrastructure::Generation::FailureDecision::Stop;
+                },
+                [&previewed](const auto& path, const std::string& contents)
+                {
+                    previewed = path.generic_string() == "Data/Reports/Old.txt" &&
+                        contents == "review these contents";
+                    return Infrastructure::Generation::RemovalDecision::Delete;
+                });
+            BootstrapForge::Tests::Require(previewed, "removal confirmation must receive the existing path and contents");
+            BootstrapForge::Tests::Require(!report.Stopped, "confirmed removal should complete");
+            BootstrapForge::Tests::Require(!std::filesystem::exists(target), "confirmed removal should delete only the selected file");
+            BootstrapForge::Tests::Require(
+                std::filesystem::is_directory(workspace.Path() / "Later"),
+                "later planned operations should proceed after a confirmed removal");
+        }
+
+        {
+            TemporaryDirectory workspace;
+            const auto target = workspace.Path() / "Data" / "Reports" / "Old.txt";
+            WriteAll(target, "keep me");
+            const auto report = executor.Execute(
+                plan,
+                workspace.Path(),
+                {},
+                [](const auto&, const std::string&)
+                {
+                    return Infrastructure::Generation::FailureDecision::Stop;
+                },
+                [](const auto&, const std::string& contents)
+                {
+                    BootstrapForge::Tests::Require(contents == "keep me", "skip preview should receive current bytes");
+                    return Infrastructure::Generation::RemovalDecision::Skip;
+                });
+            BootstrapForge::Tests::Require(!report.Stopped, "keeping a file should skip its removal and continue");
+            BootstrapForge::Tests::Require(ReadAll(target) == "keep me", "declined removal must preserve existing content");
+            BootstrapForge::Tests::Require(
+                std::filesystem::is_directory(workspace.Path() / "Later"),
+                "a skipped removal should not block later operations");
+        }
+
+        {
+            TemporaryDirectory workspace;
+            const auto target = workspace.Path() / "Data" / "Reports" / "Old.txt";
+            WriteAll(target, "stop before applying");
+            const auto report = executor.Execute(
+                plan,
+                workspace.Path(),
+                {},
+                [](const auto&, const std::string&)
+                {
+                    return Infrastructure::Generation::FailureDecision::Stop;
+                },
+                [](const auto&, const std::string&)
+                {
+                    return Infrastructure::Generation::RemovalDecision::Stop;
+                });
+            BootstrapForge::Tests::Require(report.Stopped, "declining a removal should freeze the plan");
+            BootstrapForge::Tests::Require(ReadAll(target) == "stop before applying", "declining must leave the target unchanged");
+            BootstrapForge::Tests::Require(
+                !std::filesystem::exists(workspace.Path() / "Later"),
+                "declining during removal preflight should prevent all planned changes");
+        }
+
+        {
+            TemporaryDirectory workspace;
+            Application::Generation::GenerationPlan stalePlan;
+            BootstrapForge::Tests::Require(BuildPlan(
+                "generate { remove file(AOld.txt) branch(ZLater) {} }",
+                stalePlan, error), "root stale-removal plan should build");
+            const auto staleTarget = workspace.Path() / "AOld.txt";
+            WriteAll(staleTarget, "before preview");
+            const auto report = executor.Execute(
+                stalePlan,
+                workspace.Path(),
+                {},
+                [](const auto&, const std::string&)
+                {
+                    return Infrastructure::Generation::FailureDecision::Stop;
+                },
+                [&staleTarget](const auto&, const std::string&)
+                {
+                    WriteAll(staleTarget, "changed after preview");
+                    return Infrastructure::Generation::RemovalDecision::Delete;
+                });
+            BootstrapForge::Tests::Require(report.Stopped, "a changed file should freeze removal after preview");
+            BootstrapForge::Tests::Require(
+                ReadAll(staleTarget) == "changed after preview",
+                "stale approval must not delete newly changed file contents");
+            BootstrapForge::Tests::Require(
+                !std::filesystem::exists(workspace.Path() / "ZLater"),
+                "stale removal approval should stop later filesystem actions");
+        }
+
+        {
+            TemporaryDirectory workspace;
+            const auto report = executor.Execute(
+                plan,
+                workspace.Path(),
+                {},
+                [](const auto&, const std::string&)
+                {
+                    return Infrastructure::Generation::FailureDecision::Stop;
+                },
+                [](const auto&, const std::string&)
+                {
+                    return Infrastructure::Generation::RemovalDecision::Delete;
+                });
+            BootstrapForge::Tests::Require(report.Stopped, "a missing removal target should stop before changing the workspace");
+            BootstrapForge::Tests::Require(
+                std::any_of(report.Steps.cbegin(), report.Steps.cend(), [](const auto& step)
+                {
+                    return step.RelativePath.generic_string() ==
+                            "Data/Reports/Old.txt" && !step.Succeeded && !step.Skipped &&
+                            step.Detail.find("does not exist") != std::string::npos;
+                }),
+                "a missing target should be visibly reported as a failure");
+            BootstrapForge::Tests::Require(
+                std::filesystem::is_empty(workspace.Path()),
+                "missing-target preflight must not create context directories or other paths");
+        }
+    }
 }
 
 int main()
@@ -542,6 +777,9 @@ int main()
     TestUnquotedSpacedNameIsPreserved();
     std::cout << "[PASS] Unquoted names preserve spaces\n";
 
+    TestUnderscoresAndMarkdownEscapeDiagnostic();
+    std::cout << "[PASS] Literal underscores and Markdown escape diagnostic\n";
+
     TestDirectRootPathAndFileGeneration();
     std::cout << "[PASS] Workspace-root paths and files\n";
 
@@ -553,6 +791,10 @@ int main()
 
     TestFailureRetrySkipAndStop();
     std::cout << "[PASS] Failure cause, retry, and stop behavior\n";
+    TestAddAndRemoveFileCommands();
+    std::cout << "[PASS] Add/remove commands and preview plan editing\n";
+    TestRemoveFilePreviewConfirmationAndStaleProtection();
+    std::cout << "[PASS] Removal preview, confirmation, skip, and stale protection\n";
     std::cout << "All BootstrapForge generation tests passed.\n";
     return EXIT_SUCCESS;
 }

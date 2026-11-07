@@ -120,6 +120,13 @@ namespace BootstrapForge::Client::UI
 
         void ShowUsagePrompt();
 
+        void CopyDirectoryTreeForAi();
+
+        void ExportDirectoryTreeForAi();
+
+        [[nodiscard]]
+        QString BuildDirectoryTree() const;
+
         void ShowAboutDialog();
 
         void RunGitStatus();
@@ -164,6 +171,10 @@ namespace BootstrapForge::Client::UI
         QAction* m_openAction = nullptr;
         QAction* m_openProjectAction = nullptr;
         QAction* m_generateAction = nullptr;
+
+        QAction* m_copyDirectoryTreeAction = nullptr;
+
+        QAction* m_exportDirectoryTreeAction = nullptr;
         QAction* m_saveAction = nullptr;
         QAction* m_exitAction = nullptr;
 

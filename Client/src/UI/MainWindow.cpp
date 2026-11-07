@@ -37,6 +37,7 @@
 #include <QRegularExpression>
 #include <QScreen>
 #include <QSettings>
+#include <QSaveFile>
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QStatusBar>
@@ -52,6 +53,7 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <functional>
 
 namespace
 {
@@ -199,6 +201,33 @@ namespace
         dialog.setWindowModality(Qt::WindowModal);
     }
 
+    void FitDialogToAvailableScreen(QDialog& dialog, QSize preferredSize)
+    {
+        const QScreen* targetScreen = dialog.screen();
+        if (targetScreen == nullptr)
+        {
+            targetScreen = QGuiApplication::primaryScreen();
+        }
+        if (targetScreen == nullptr)
+        {
+            dialog.resize(preferredSize);
+            return;
+        }
+
+        const QSize availableSize = targetScreen->availableGeometry().size();
+        const QSize maximumSize(
+            std::max(1, availableSize.width() - 32),
+            std::max(1, availableSize.height() - 48));
+        const QSize fittedSize(
+            std::min(preferredSize.width(), maximumSize.width()),
+            std::min(preferredSize.height(), maximumSize.height()));
+
+        dialog.setMinimumSize(
+            std::min(480, fittedSize.width()),
+            std::min(320, fittedSize.height()));
+        dialog.resize(fittedSize);
+    }
+
     class NewProjectDialog final : public QDialog
     {
     public:
@@ -304,6 +333,7 @@ namespace
                 this, &QDialog::reject);
 
             UpdateValidation();
+            FitDialogToAvailableScreen(*this, sizeHint());
         }
 
         QString ProjectPath() const
@@ -441,13 +471,24 @@ namespace BootstrapForge::Client::UI
             QStringLiteral(
                 "BootstrapForge"));
 
+        const QScreen* targetScreen = screen();
+        if (targetScreen == nullptr)
+        {
+            targetScreen = QGuiApplication::primaryScreen();
+        }
+        const QSize availableSize = targetScreen == nullptr
+            ? QSize(1500, 900)
+            : targetScreen->availableGeometry().size();
+        const int maximumWidth = std::max(640, availableSize.width() - 24);
+        const int maximumHeight = std::max(480, availableSize.height() - 48);
+
         resize(
-            1500,
-            900);
+            std::min(1500, maximumWidth),
+            std::min(900, maximumHeight));
 
         setMinimumSize(
-            1100,
-            700);
+            std::min(1100, maximumWidth),
+            std::min(700, maximumHeight));
 
         setDockNestingEnabled(
             true);
@@ -499,6 +540,13 @@ namespace BootstrapForge::Client::UI
             QKeySequence(QStringLiteral("Ctrl+Shift+G")));
         m_generateAction->setStatusTip(
             QStringLiteral("Preview and apply a BootstrapForge generate command"));
+
+        m_copyDirectoryTreeAction = new QAction(
+            QStringLiteral("Copy Directory Tree for AI"), this);
+        m_copyDirectoryTreeAction->setEnabled(false);
+        m_exportDirectoryTreeAction = new QAction(
+            QStringLiteral("Export Directory Tree for AI..."), this);
+        m_exportDirectoryTreeAction->setEnabled(false);
 
         m_saveAction =
             new QAction(
@@ -721,6 +769,9 @@ namespace BootstrapForge::Client::UI
         projectMenu->addAction(m_openProjectAction);
         projectMenu->addSeparator();
         projectMenu->addAction(m_generateAction);
+        projectMenu->addSeparator();
+        projectMenu->addAction(m_copyDirectoryTreeAction);
+        projectMenu->addAction(m_exportDirectoryTreeAction);
 
         QMenu* buildMenu =
             menuBar()->addMenu(
@@ -1232,6 +1283,11 @@ namespace BootstrapForge::Client::UI
                 }
             });
 
+        connect(m_copyDirectoryTreeAction, &QAction::triggered,
+            this, [this] { CopyDirectoryTreeForAi(); });
+        connect(m_exportDirectoryTreeAction, &QAction::triggered,
+            this, [this] { ExportDirectoryTreeForAi(); });
+
         connect(
             m_saveAction,
             &QAction::triggered,
@@ -1339,6 +1395,8 @@ namespace BootstrapForge::Client::UI
                 m_openProjectAction->setEnabled(!busy);
                 m_openAction->setEnabled(!busy);
                 m_generateAction->setEnabled(hasProject && !busy);
+                m_copyDirectoryTreeAction->setEnabled(hasProject && !busy);
+                m_exportDirectoryTreeAction->setEnabled(hasProject && !busy);
                 m_saveAction->setEnabled(!busy);
                 m_buildAction->setEnabled(hasProject && !busy);
                 m_runAction->setEnabled(hasProject && !busy);
@@ -1777,6 +1835,8 @@ namespace BootstrapForge::Client::UI
         m_buildAction->setEnabled(false);
         m_runAction->setEnabled(false);
         m_configureAction->setEnabled(false);
+        m_copyDirectoryTreeAction->setEnabled(false);
+        m_exportDirectoryTreeAction->setEnabled(false);
         m_gitStatusAction->setEnabled(false);
         m_createBranchAction->setEnabled(false);
         m_switchBranchAction->setEnabled(false);
@@ -1823,6 +1883,7 @@ namespace BootstrapForge::Client::UI
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
         connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::accept);
         layout->addWidget(buttons);
+        FitDialogToAvailableScreen(dialog, QSize(760, 560));
         dialog.exec();
     }
 
@@ -1957,6 +2018,8 @@ namespace BootstrapForge::Client::UI
         layout->addWidget(buttons);
         connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        FitDialogToAvailableScreen(
+            dialog, dialog.sizeHint().expandedTo(QSize(540, 360)));
         if (dialog.exec() != QDialog::Accepted)
         {
             return;
@@ -1981,14 +2044,175 @@ namespace BootstrapForge::Client::UI
         }
     }
 
+    QString MainWindow::BuildDirectoryTree() const
+    {
+        if (m_projectTree == nullptr ||
+            m_projectTree->WorkspaceRoot().isEmpty())
+        {
+            return {};
+        }
+
+        const QString rootPath = QDir::cleanPath(
+            QFileInfo(m_projectTree->WorkspaceRoot()).absoluteFilePath());
+        const QFileInfo rootInfo(rootPath);
+        QString rootName = rootInfo.fileName();
+        if (rootName.isEmpty())
+        {
+            rootName = QDir::toNativeSeparators(rootPath);
+        }
+
+        QStringList lines{rootName + QLatin1Char('/')};
+        std::function<void(const QString&, const QString&)> appendChildren;
+        appendChildren = [&lines, &appendChildren](
+            const QString& directoryPath,
+            const QString& prefix)
+        {
+            const QFileInfo directoryInfo(directoryPath);
+            if (!directoryInfo.isReadable())
+            {
+                lines.push_back(prefix + QStringLiteral("[directory is not readable]"));
+                return;
+            }
+
+            const QFileInfoList children = QDir(directoryPath).entryInfoList(
+                QDir::AllEntries | QDir::NoDotAndDotDot |
+                    QDir::Hidden | QDir::System,
+                QDir::DirsFirst | QDir::Name | QDir::IgnoreCase);
+            QFileInfoList visibleChildren;
+            visibleChildren.reserve(children.size());
+            for (const QFileInfo& child : children)
+            {
+                if (child.fileName().compare(
+                        QStringLiteral(".git"), Qt::CaseInsensitive) != 0)
+                {
+                    visibleChildren.push_back(child);
+                }
+            }
+
+            for (qsizetype index = 0; index < visibleChildren.size(); ++index)
+            {
+                const QFileInfo& child = visibleChildren.at(index);
+                const bool last = index + 1 == visibleChildren.size();
+                const bool symbolicLink = child.isSymLink();
+                const bool directory = child.isDir() && !symbolicLink;
+                const QString connector = last
+                    ? QStringLiteral("\\-- ")
+                    : QStringLiteral("|-- ");
+                QString label = child.fileName();
+                if (directory)
+                {
+                    label += QLatin1Char('/');
+                }
+                else if (symbolicLink)
+                {
+                    label += QStringLiteral(" [symlink; not followed]");
+                }
+                lines.push_back(prefix + connector + label);
+
+                if (directory)
+                {
+                    appendChildren(
+                        child.absoluteFilePath(),
+                        prefix + (last
+                            ? QStringLiteral("    ")
+                            : QStringLiteral("|   ")));
+                }
+            }
+        };
+
+        appendChildren(rootPath, {});
+        return lines.join(QLatin1Char('\n'));
+    }
+
+    void MainWindow::CopyDirectoryTreeForAi()
+    {
+        const QString tree = BuildDirectoryTree();
+        if (tree.isEmpty())
+        {
+            ShowErrorMessage(QStringLiteral(
+                "Open a project before copying its directory tree."));
+            return;
+        }
+
+        QGuiApplication::clipboard()->setText(tree);
+        const qsizetype entryCount = tree.count(QLatin1Char('\n'));
+        const QString message = QStringLiteral(
+            "Copied the directory tree (%1 entries). .git metadata was excluded; symbolic links were not followed.")
+            .arg(entryCount);
+        statusBar()->showMessage(message, 8000);
+        m_outputEditor->appendPlainText(
+            QStringLiteral("[PROJECT TREE] %1").arg(message));
+    }
+
+    void MainWindow::ExportDirectoryTreeForAi()
+    {
+        const QString tree = BuildDirectoryTree();
+        if (tree.isEmpty())
+        {
+            ShowErrorMessage(QStringLiteral(
+                "Open a project before exporting its directory tree."));
+            return;
+        }
+
+        const QString rootPath = m_projectTree->WorkspaceRoot();
+        QString documents = QStandardPaths::writableLocation(
+            QStandardPaths::DocumentsLocation);
+        if (documents.isEmpty())
+        {
+            documents = rootPath;
+        }
+        const QString fileName = QFileInfo(rootPath).fileName() +
+            QStringLiteral("-directory-tree.txt");
+        const QString destination = QFileDialog::getSaveFileName(
+            this,
+            QStringLiteral("Export Directory Tree for AI"),
+            QDir(documents).filePath(fileName),
+            QStringLiteral("Text files (*.txt);;All files (*.*)"));
+        if (destination.isEmpty())
+        {
+            return;
+        }
+
+        QSaveFile output(destination);
+        if (!output.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        {
+            ShowErrorMessage(QStringLiteral("Could not create the tree export:\n%1")
+                .arg(output.errorString()));
+            return;
+        }
+        const QByteArray bytes = tree.toUtf8();
+        if (output.write(bytes) != bytes.size() || !output.commit())
+        {
+            const QString cause = output.errorString();
+            output.cancelWriting();
+            ShowErrorMessage(QStringLiteral("Could not save the tree export:\n%1")
+                .arg(cause));
+            return;
+        }
+
+        const QString message = QStringLiteral("Exported directory tree to %1")
+            .arg(QDir::toNativeSeparators(destination));
+        statusBar()->showMessage(message, 8000);
+        m_outputEditor->appendPlainText(
+            QStringLiteral("[PROJECT TREE] %1").arg(message));
+    }
+
     void MainWindow::ShowUsagePrompt()
     {
         const QString prompt = QString::fromUtf8(R"PROMPT(
-You are generating commands for BootstrapForge, a project structure and file generation tool.
+You are an external command-authoring assistant for BootstrapForge.
 
-Return one valid command only. Do not include Markdown fences or explanatory prose. BootstrapForge will parse and validate the command, show a preview, and ask the user before applying filesystem changes.
+ROLE AND WORKFLOW
+- BootstrapForge has no built-in AI. You interpret the user's request and write a command; BootstrapForge parses it, validates a plan, previews the changes, and waits for the user to apply them.
+- First understand the requested project changes and the intended workspace-relative locations. Use a supplied directory-tree export to locate existing paths, but remember that it contains paths only, not file contents.
+- Make only the changes the user requested. Do not silently add cleanup, refactoring, renaming, moves, or deletions.
+- Previewing a command does not change the workspace. The user must choose Apply plan. Do not claim changes succeeded until the execution summary confirms them.
+- Filesystem errors may happen after earlier entries have completed. Report the actual summary and cause; BootstrapForge offers retry, skip, or stop for recoverable execution failures.
+- If a required path, filename, or operation is unclear, ask one concise question instead of guessing. Once the request is clear, return one command without Markdown fences or explanatory text.
 
-Command form:
+SUPPORTED COMMAND SHAPE
+The only command entry point is `generate`:
+
 generate {
   branch(Engine) {
     subbranch(include) {
@@ -2002,26 +2226,52 @@ generate {
     }
     subbranch(src) {
       folder(Differ) {
-        file(ArchitectureDiffer.cpp)
+        add file(ArchitectureDiffer.cpp)
       }
     }
   }
 }
 
-Rules:
-- The generate block may contain multiple branches, folders, or files.
-- A branch is allowed directly under generate. It may contain subbranch, folder, or file entries.
-- A subbranch may contain subbranch, folder, or file entries. A folder may contain folder or file entries.
-- Containers use braces, may have multiple siblings, and may be empty.
-- Files are leaves and cannot contain children.
-- Names may be quoted or unquoted. Quote names with spaces or punctuation, and preserve the requested spelling and extension.
-- Every destination is relative to the currently open project. Use nested containers for directories; never use absolute paths, drive letters, or '..'.
-- Use file(Name.ext) for an empty placeholder. To provide initial contents, write file(Name.ext) = """ followed by the exact multiline contents and a closing """ on its own line.
-- Do not put the triple-quote delimiter inside generated file contents.
-- Avoid duplicate destinations, including names that differ only by letter case.
-- Do not invent unsupported declaration types or create files the user did not request.
+DECLARATION RULES
+- Direct children of `generate` may be `branch(...)`, `folder(...)`, `file(...)`, `add file(...)`, or `remove file(...)`. Do not put `subbranch(...)` directly under `generate`.
+- A `branch` may contain `subbranch`, `folder`, and file operations. A `subbranch` may contain `subbranch`, `folder`, and file operations. A `folder` may contain nested `folder` declarations and file operations.
+- File operations are `file(Name.ext)`, `add file(Name.ext)`, and `remove file(Name.ext)`. They are leaves; they cannot have braces or children.
+- Containers use braces and may be empty. Multiple siblings are allowed. Put declarations next to one another on separate lines; do not add commas or semicolons.
+- Preserve the requested `branch`, `subbranch`, and `folder` types in the command. They all create or reuse physical directories, but they represent distinct concepts in BootstrapForge's syntax tree.
+- There is no separate `edit { ... }` command. To edit a project's files, use `generate { ... }` with `add file(...)` and/or `remove file(...)` at the appropriate nested location.
 
-If the requested structure is ambiguous, ask the user to clarify before returning a command.
+ADDING FILES AND CONTENT
+- `file(Name.ext)` and `add file(Name.ext)` both plan a file at the current nested path. Prefer `add file(...)` when the user explicitly asks to add a file to an existing project; use `file(...)` for ordinary generation examples. Either form may omit content to create an empty placeholder.
+- To include code or text, use `file(Name.ext) = """` or `add file(Name.ext) = """`, followed by the exact multiline contents and a closing `"""` on its own line.
+- Preserve user-provided contents exactly. If asked to author contents, provide the complete requested file contents rather than an outline or placeholder.
+- Do not put the `"""` delimiter inside generated contents. If the required contents contain that delimiter, explain the limitation and ask how the user wants to proceed.
+- Existing directories are reused. If a destination file already exists, BootstrapForge shows its current contents and proposed contents and asks the user whether to replace, skip, or stop. Never claim a file will be overwritten silently or assume the user chose replacement.
+
+REMOVING FILES
+- `remove file(Name.ext)` requests removal of exactly one file at the current nested path. Use it only when the user explicitly asks to remove that file; do not infer deletions from a redesign or from files that look obsolete.
+- BootstrapForge previews the existing file's contents and asks the user to remove it, keep/skip it, or stop the plan. A missing target or a file that changes after preview stops the operation safely.
+- Removal applies to files only. `remove folder`, `remove branch`, wildcard deletion, rename, move, and copy commands are unsupported; do not invent them.
+- If the target path for a requested removal is ambiguous, ask for its exact workspace-relative path or a current directory tree before writing the command.
+
+PREVIEW TAB CONTROLS
+- The user may add a file operation to the preview with Add File to Plan, schedule a workspace file deletion with Schedule Removal, or remove a selected operation from the plan with Remove Selected from Plan.
+- Removing a row with Remove Selected from Plan only removes that planned operation; it does not delete a workspace file. Schedule Removal and `remove file(...)` request a real deletion and require a separate content preview and user confirmation.
+
+PATHS AND NAMES
+- The open project root is implicit. Every output path is relative to it; do not include the project root's folder name unless the user explicitly wants a child folder with that name.
+- Represent directories with nested containers, not slashes in a name. Never use absolute paths, drive letters, `..`, or path traversal.
+- Preserve requested names, capitalization, and extensions. Use simple names unquoted; put names containing spaces or safe punctuation in double quotes. Do not put `/` or `\` inside a name; use nested containers to express directories. Avoid Windows-reserved names and names ending in a period or space.
+- Write underscores literally. Never use Markdown escapes such as `PULL\_REQUEST_TEMPLATE` or `feature\_request.md`; the backslash is not an escape character here.
+- Destination checks are case-insensitive. Do not create duplicate paths or paths that differ only by letter case.
+
+USING A DIRECTORY-TREE EXPORT
+- The user can copy or export the current tree from Project > Copy Directory Tree for AI or Project > Export Directory Tree for AI.
+- The tree lists paths, including hidden project entries, but not file contents. It omits `.git` internals and lists symbolic links without traversing them. Treat it as a snapshot that may become stale, not proof of a file's contents or current existence.
+- Use the project root shown by the tree as the implicit base and reuse existing directories. Avoid proposing a file destination that already exists unless the user requested that exact destination; BootstrapForge will preview the collision before asking whether to replace it.
+- If the tree contains an unreadable-directory marker or the required file contents are not provided, ask the user for the missing information instead of guessing.
+
+FINAL CHECK
+Before returning the command, check that braces and parentheses are balanced, every file is a leaf, every declaration is allowed at its nesting level, every path is workspace-relative, and no unrequested operation is present. If any check fails, revise the command or ask a question; do not return guessed syntax.
 )PROMPT");
 
         QDialog dialog(this);
@@ -2061,6 +2311,7 @@ If the requested structure is ambiguous, ask the user to clarify before returnin
             });
         connect(closeButtons, &QDialogButtonBox::rejected,
             &dialog, &QDialog::reject);
+        FitDialogToAvailableScreen(dialog, QSize(820, 680));
         dialog.exec();
     }
 
@@ -3295,6 +3546,8 @@ If the requested structure is ambiguous, ask the user to clarify before returnin
         m_buildAction->setEnabled(true);
         m_runAction->setEnabled(true);
         m_configureAction->setEnabled(true);
+        m_copyDirectoryTreeAction->setEnabled(true);
+        m_exportDirectoryTreeAction->setEnabled(true);
         m_testAction->setEnabled(true);
         m_gitStatusAction->setEnabled(true);
         m_createBranchAction->setEnabled(true);

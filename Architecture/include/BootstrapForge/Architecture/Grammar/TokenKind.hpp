@@ -82,6 +82,7 @@ namespace BootstrapForge::Architecture::Grammar
         KeywordGenerator,
 
         KeywordCreate,
+        KeywordAdd,
         KeywordModify,
         KeywordRemove,
         KeywordRename,

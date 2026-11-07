@@ -523,13 +523,83 @@ namespace BootstrapForge::Infrastructure::Generation
 
             return ReplaceFileAtomically(existing, desired, errorMessage);
         }
+
+        bool ExecuteRemoveFile(
+            const std::filesystem::path& root,
+            const std::filesystem::path& relative,
+            const std::string& approvedContent,
+            bool& stopRequested,
+            std::string& errorMessage)
+        {
+            std::filesystem::path existing;
+            if (!LocateExistingFile(root, relative, existing, errorMessage))
+            {
+                return false;
+            }
+            if (existing.empty())
+            {
+                stopRequested = true;
+                errorMessage =
+                    "The file selected for removal disappeared after preview; "
+                    "refusing to apply a stale approval.";
+                return false;
+            }
+
+            std::error_code error;
+            const auto status = std::filesystem::symlink_status(existing, error);
+            if (error)
+            {
+                errorMessage = "Cannot inspect file selected for removal '" +
+                    existing.string() + "': " + ErrorText(error);
+                return false;
+            }
+            if (std::filesystem::is_symlink(status) ||
+                !std::filesystem::is_regular_file(status))
+            {
+                errorMessage = "Removal target is no longer a regular file: '" +
+                    existing.string() + "'.";
+                return false;
+            }
+
+            std::string currentContent;
+            if (!ReadFile(existing, currentContent, errorMessage))
+            {
+                return false;
+            }
+            if (currentContent != approvedContent)
+            {
+                stopRequested = true;
+                errorMessage =
+                    "The file changed after its removal preview; refusing to "
+                    "apply a stale approval.";
+                return false;
+            }
+
+#ifdef _WIN32
+            if (!DeleteFileW(existing.c_str()))
+            {
+                errorMessage = "Cannot remove file '" + existing.string() + "': " +
+                    WindowsErrorText(GetLastError());
+                return false;
+            }
+#else
+            if (::unlink(existing.c_str()) != 0)
+            {
+                errorMessage = "Cannot remove file '" + existing.string() + "': " +
+                    std::error_code(errno, std::generic_category()).message();
+                return false;
+            }
+#endif
+            return true;
+        }
     }
 
     GenerationExecutionReport GenerationExecutor::Execute(
         const Application::Generation::GenerationPlan& plan,
         const std::filesystem::path& workspaceRoot,
         const CollisionHandler& onCollision,
-        const FailureHandler& onFailure) const
+        const FailureHandler& onFailure,
+        const RemovalHandler& onRemoval) const
     {
         GenerationExecutionReport report;
         std::error_code rootError;
@@ -557,6 +627,7 @@ namespace BootstrapForge::Infrastructure::Generation
         }
 
         std::map<std::string, CollisionApproval> approvedReplacements;
+        std::map<std::string, std::string> approvedRemovals;
         std::map<std::string, std::string> preflightSkips;
 
         // Resolve every existing-file collision before the first filesystem
@@ -564,11 +635,13 @@ namespace BootstrapForge::Infrastructure::Generation
         // with earlier directories created by the same command.
         for (const auto& entry : plan.Entries())
         {
-            if (entry.Kind != Application::Generation::GenerationEntryKind::File)
+            if (entry.Kind == Application::Generation::GenerationEntryKind::Directory)
             {
                 continue;
             }
 
+            const bool removing =
+                entry.Kind == Application::Generation::GenerationEntryKind::RemoveFile;
             const std::string key = PathKey(entry.RelativePath);
             while (true)
             {
@@ -596,6 +669,16 @@ namespace BootstrapForge::Infrastructure::Generation
 
                 if (existing.empty())
                 {
+                    if (removing)
+                    {
+                        report.Steps.push_back({
+                            entry.RelativePath,
+                            false,
+                            false,
+                            "File to remove does not exist; nothing was changed."});
+                        report.Stopped = true;
+                        return report;
+                    }
                     break;
                 }
 
@@ -646,6 +729,33 @@ namespace BootstrapForge::Infrastructure::Generation
                         entry.RelativePath, false, false, errorMessage});
                     report.Stopped = true;
                     return report;
+                }
+
+                if (removing)
+                {
+                    const RemovalDecision decision = onRemoval
+                        ? onRemoval(entry.RelativePath, existingContent)
+                        : RemovalDecision::Stop;
+                    if (decision == RemovalDecision::Skip)
+                    {
+                        preflightSkips[key] =
+                            "Existing file kept after removal preview.";
+                        break;
+                    }
+                    if (decision == RemovalDecision::Stop)
+                    {
+                        report.Steps.push_back({
+                            entry.RelativePath,
+                            false,
+                            false,
+                            "File removal was declined by the user."});
+                        report.Stopped = true;
+                        return report;
+                    }
+
+                    approvedRemovals.emplace(
+                        key, std::move(existingContent));
+                    break;
                 }
 
                 const CollisionDecision decision = onCollision
@@ -703,7 +813,7 @@ namespace BootstrapForge::Infrastructure::Generation
                 {
                     succeeded = ExecuteDirectory(root, entry.RelativePath, errorMessage);
                 }
-                else
+                else if (entry.Kind == Application::Generation::GenerationEntryKind::File)
                 {
                     const auto approval = approvedReplacements.find(key);
                     succeeded = ExecuteFile(
@@ -714,6 +824,25 @@ namespace BootstrapForge::Infrastructure::Generation
                         skipped,
                         stopRequested,
                         errorMessage);
+                }
+                else
+                {
+                    const auto approval = approvedRemovals.find(key);
+                    if (approval == approvedRemovals.end())
+                    {
+                        stopRequested = true;
+                        errorMessage =
+                            "No removal preview approval was recorded; refusing to delete the file.";
+                    }
+                    else
+                    {
+                        succeeded = ExecuteRemoveFile(
+                            root,
+                            entry.RelativePath,
+                            approval->second,
+                            stopRequested,
+                            errorMessage);
+                    }
                 }
 
                 if (succeeded)

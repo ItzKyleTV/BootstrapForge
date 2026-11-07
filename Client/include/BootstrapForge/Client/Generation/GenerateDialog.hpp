@@ -32,6 +32,14 @@ namespace BootstrapForge::Client::Generation
 
         void PreviewCommand();
         void ApplyPlan();
+        void AddFileToPlan();
+        void ScheduleFileRemoval();
+        void RemoveSelectedPlanEntry();
+        void RefreshPlanTree();
+        [[nodiscard]]
+        bool ValidatePlanFilePath(
+            const QString& normalizedPath,
+            QString& errorMessage) const;
         void SelectPackageManifest();
         void InvalidatePreview();
         [[nodiscard]]
@@ -51,6 +59,9 @@ namespace BootstrapForge::Client::Generation
         QLabel* m_packageInfoLabel = nullptr;
         QPlainTextEdit* m_contentPreview = nullptr;
         QLabel* m_statusLabel = nullptr;
+        QPushButton* m_addFileButton = nullptr;
+        QPushButton* m_scheduleRemovalButton = nullptr;
+        QPushButton* m_removePlanEntryButton = nullptr;
         QPushButton* m_applyButton = nullptr;
         std::optional<Application::Generation::GenerationPlan> m_plan;
         QString m_executionSummary;

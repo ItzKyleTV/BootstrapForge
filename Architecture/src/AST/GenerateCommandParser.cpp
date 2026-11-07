@@ -95,6 +95,14 @@ namespace BootstrapForge::Architecture::Parsing
             {
                 generate->AddChild(ParseFile());
             }
+            else if (m_tokens.Match(TokenKind::KeywordAdd))
+            {
+                generate->AddChild(ParseAddFile());
+            }
+            else if (m_tokens.Match(TokenKind::KeywordRemove))
+            {
+                generate->AddChild(ParseRemoveFile());
+            }
             else
             {
                 auto container = ParseContainer(ParentKind::Generate);
@@ -213,6 +221,14 @@ namespace BootstrapForge::Architecture::Parsing
             {
                 container->AddChild(ParseFile());
             }
+            else if (m_tokens.Match(TokenKind::KeywordAdd))
+            {
+                container->AddChild(ParseAddFile());
+            }
+            else if (m_tokens.Match(TokenKind::KeywordRemove))
+            {
+                container->AddChild(ParseRemoveFile());
+            }
             else
             {
                 auto child = ParseContainer(childParent);
@@ -298,8 +314,72 @@ namespace BootstrapForge::Architecture::Parsing
             SourceSpan(begin, end));
     }
 
+    std::unique_ptr<AST::FileNode>
+        GenerateCommandParser::ParseAddFile()
+    {
+        m_tokens.Advance();
+
+        if (!m_tokens.Match(TokenKind::KeywordFile))
+        {
+            throw ParseFailure(
+                CurrentSpan(),
+                "Expected 'file' after 'add'.");
+        }
+
+        return ParseFile();
+    }
+
+    std::unique_ptr<AST::RemoveFileNode>
+        GenerateCommandParser::ParseRemoveFile()
+    {
+        const SourceLocation begin = CurrentSpan().Begin();
+        m_tokens.Advance();
+
+        if (!m_tokens.Consume(TokenKind::KeywordFile))
+        {
+            throw ParseFailure(
+                CurrentSpan(),
+                "Expected 'file' after 'remove'.");
+        }
+
+        if (!m_tokens.Consume(TokenKind::LeftParenthesis))
+        {
+            throw ParseFailure(
+                CurrentSpan(),
+                "Expected '(' after 'remove file'.");
+        }
+
+        std::string name = ParseName();
+        if (!m_tokens.Match(TokenKind::RightParenthesis))
+        {
+            throw ParseFailure(
+                CurrentSpan(),
+                "Expected ')' after the file name to remove.");
+        }
+
+        const SourceLocation end = m_tokens.Current().Span().End();
+        m_tokens.Advance();
+        return std::make_unique<AST::RemoveFileNode>(
+            std::move(name), SourceSpan(begin, end));
+    }
+
     std::string GenerateCommandParser::ParseName()
     {
+        const auto hasMarkdownEscapedUnderscore = [this]
+        {
+            return m_tokens.Match(TokenKind::BackSlash) &&
+                m_tokens.Peek(1).Kind() == TokenKind::Identifier &&
+                m_tokens.Peek(1).Lexeme().starts_with('_');
+        };
+
+        if (hasMarkdownEscapedUnderscore())
+        {
+            throw ParseFailure(
+                CurrentSpan(),
+                "Write underscores literally; backslash escapes are not part "
+                "of generate syntax (for example, use 'PULL_REQUEST_TEMPLATE').");
+        }
+
         if (m_tokens.Match(TokenKind::StringLiteral))
         {
             const Token token = m_tokens.Current();
@@ -332,6 +412,14 @@ namespace BootstrapForge::Architecture::Parsing
         {
             end = m_tokens.Current().Span().End().Offset;
             m_tokens.Advance();
+        }
+
+        if (hasMarkdownEscapedUnderscore())
+        {
+            throw ParseFailure(
+                CurrentSpan(),
+                "Write underscores literally; backslash escapes are not part "
+                "of generate syntax (for example, use 'PULL_REQUEST_TEMPLATE').");
         }
 
         while (begin < end &&
@@ -369,6 +457,7 @@ namespace BootstrapForge::Architecture::Parsing
         case TokenKind::KeywordBuild:
         case TokenKind::KeywordGenerator:
         case TokenKind::KeywordCreate:
+        case TokenKind::KeywordAdd:
         case TokenKind::KeywordModify:
         case TokenKind::KeywordRemove:
         case TokenKind::KeywordRename:

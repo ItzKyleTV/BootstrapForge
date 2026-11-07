@@ -52,6 +52,7 @@ C:/EndlessProjects/BootstrapForge/.bootstrapforge/build/Tests/CMakeFiles/Bootstr
 C:/EndlessProjects/BootstrapForge/.bootstrapforge/build/Tests/CMakeFiles/RUN_TESTS.dir
 C:/EndlessProjects/BootstrapForge/.bootstrapforge/build/Tests/CMakeFiles/INSTALL.dir
 C:/EndlessProjects/BootstrapForge/.bootstrapforge/build/Client/CMakeFiles/BootstrapForge.Client.dir
+C:/EndlessProjects/BootstrapForge/.bootstrapforge/build/Client/CMakeFiles/BootstrapForge.Launcher.dir
 C:/EndlessProjects/BootstrapForge/.bootstrapforge/build/Client/CMakeFiles/RUN_TESTS.dir
 C:/EndlessProjects/BootstrapForge/.bootstrapforge/build/Client/CMakeFiles/INSTALL.dir
 C:/EndlessProjects/BootstrapForge/.bootstrapforge/build/Client/CMakeFiles/ALL_BUILD.dir

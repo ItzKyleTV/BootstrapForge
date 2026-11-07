@@ -9,16 +9,22 @@
 
 #include <QAbstractItemView>
 #include <QComboBox>
+#include <QDir>
 #include <QDialogButtonBox>
+#include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QFont>
+#include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScreen>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStringList>
@@ -27,6 +33,7 @@
 #include <QVariant>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <filesystem>
 #include <sstream>
 #include <string>
@@ -36,6 +43,33 @@ namespace BootstrapForge::Client::Generation
 {
     namespace
     {
+        void FitDialogToAvailableScreen(QDialog& dialog, QSize preferredSize)
+        {
+            const QScreen* targetScreen = dialog.screen();
+            if (targetScreen == nullptr)
+            {
+                targetScreen = QGuiApplication::primaryScreen();
+            }
+            if (targetScreen == nullptr)
+            {
+                dialog.resize(preferredSize);
+                return;
+            }
+
+            const QSize availableSize = targetScreen->availableGeometry().size();
+            const QSize maximumSize(
+                std::max(1, availableSize.width() - 32),
+                std::max(1, availableSize.height() - 48));
+            const QSize fittedSize(
+                std::min(preferredSize.width(), maximumSize.width()),
+                std::min(preferredSize.height(), maximumSize.height()));
+
+            dialog.setMinimumSize(
+                std::min(480, fittedSize.width()),
+                std::min(320, fittedSize.height()));
+            dialog.resize(fittedSize);
+        }
+
         std::filesystem::path ToFilesystemPath(const QString& value)
         {
 #ifdef _WIN32
@@ -62,9 +96,84 @@ namespace BootstrapForge::Client::Generation
 
         QString KindText(Application::Generation::GenerationEntryKind kind)
         {
-            return kind == Application::Generation::GenerationEntryKind::Directory
-                ? QStringLiteral("Directory")
-                : QStringLiteral("File");
+            switch (kind)
+            {
+            case Application::Generation::GenerationEntryKind::Directory:
+                return QStringLiteral("Directory");
+            case Application::Generation::GenerationEntryKind::File:
+                return QStringLiteral("Add / create file");
+            case Application::Generation::GenerationEntryKind::RemoveFile:
+                return QStringLiteral("Remove file");
+            }
+            return QStringLiteral("Unknown");
+        }
+
+        QString NormalizePlanPath(QString path)
+        {
+            path.replace(QLatin1Char('\\'), QLatin1Char('/'));
+            while (path.startsWith(QStringLiteral("./")))
+            {
+                path.remove(0, 2);
+            }
+            return path;
+        }
+
+        Infrastructure::Generation::RemovalDecision PreviewRemoval(
+            QWidget* parent,
+            const std::filesystem::path& relativePath,
+            const std::string& existing)
+        {
+            QDialog dialog(parent);
+            dialog.setWindowTitle(QStringLiteral("Confirm file removal"));
+            FitDialogToAvailableScreen(dialog, QSize(900, 650));
+
+            auto* layout = new QVBoxLayout(&dialog);
+            auto* heading = new QLabel(
+                QStringLiteral("Review the existing file before removing it:\n%1")
+                    .arg(ToQString(relativePath)),
+                &dialog);
+            heading->setWordWrap(true);
+            layout->addWidget(heading);
+
+            auto* editor = new QPlainTextEdit(&dialog);
+            editor->setReadOnly(true);
+            editor->setLineWrapMode(QPlainTextEdit::NoWrap);
+            editor->setPlainText(QString::fromUtf8(
+                existing.data(), static_cast<qsizetype>(existing.size())));
+            editor->setPlaceholderText(QStringLiteral("(empty file)"));
+            QFont font = editor->font();
+            font.setStyleHint(QFont::Monospace);
+            editor->setFont(font);
+            layout->addWidget(editor, 1);
+
+            auto* buttons = new QDialogButtonBox(&dialog);
+            auto* remove = buttons->addButton(
+                QStringLiteral("Remove this file"), QDialogButtonBox::DestructiveRole);
+            auto* keep = buttons->addButton(
+                QStringLiteral("Keep file / skip"), QDialogButtonBox::ActionRole);
+            auto* stop = buttons->addButton(
+                QStringLiteral("Stop plan"), QDialogButtonBox::RejectRole);
+            layout->addWidget(buttons);
+
+            Infrastructure::Generation::RemovalDecision decision =
+                Infrastructure::Generation::RemovalDecision::Stop;
+            QObject::connect(remove, &QPushButton::clicked, &dialog, [&]
+            {
+                decision = Infrastructure::Generation::RemovalDecision::Delete;
+                dialog.accept();
+            });
+            QObject::connect(keep, &QPushButton::clicked, &dialog, [&]
+            {
+                decision = Infrastructure::Generation::RemovalDecision::Skip;
+                dialog.accept();
+            });
+            QObject::connect(stop, &QPushButton::clicked, &dialog, [&]
+            {
+                decision = Infrastructure::Generation::RemovalDecision::Stop;
+                dialog.reject();
+            });
+            dialog.exec();
+            return decision;
         }
 
         bool IsSafePathSegment(const QString& segment)
@@ -145,7 +254,7 @@ namespace BootstrapForge::Client::Generation
         {
             QDialog dialog(parent);
             dialog.setWindowTitle(QStringLiteral("File already exists"));
-            dialog.resize(1000, 700);
+            FitDialogToAvailableScreen(dialog, QSize(1000, 700));
 
             auto* layout = new QVBoxLayout(&dialog);
             auto* heading = new QLabel(
@@ -252,7 +361,6 @@ namespace BootstrapForge::Client::Generation
         m_workspaceRoot(std::move(workspaceRoot))
     {
         setWindowTitle(QStringLiteral("Generate from Command"));
-        resize(1000, 760);
 
         auto* layout = new QVBoxLayout(this);
         layout->addWidget(new QLabel(
@@ -334,9 +442,20 @@ namespace BootstrapForge::Client::Generation
 
         auto* buttonsRow = new QHBoxLayout();
         auto* previewButton = new QPushButton(QStringLiteral("Preview command"), this);
+        m_addFileButton = new QPushButton(QStringLiteral("Add File to Plan..."), this);
+        m_addFileButton->setEnabled(false);
+        m_scheduleRemovalButton = new QPushButton(
+            QStringLiteral("Schedule Removal..."), this);
+        m_scheduleRemovalButton->setEnabled(false);
+        m_removePlanEntryButton = new QPushButton(
+            QStringLiteral("Remove Selected from Plan"), this);
+        m_removePlanEntryButton->setEnabled(false);
         m_applyButton = new QPushButton(QStringLiteral("Apply plan"), this);
         m_applyButton->setEnabled(false);
         buttonsRow->addWidget(previewButton);
+        buttonsRow->addWidget(m_addFileButton);
+        buttonsRow->addWidget(m_scheduleRemovalButton);
+        buttonsRow->addWidget(m_removePlanEntryButton);
         buttonsRow->addWidget(m_applyButton);
         buttonsRow->addStretch();
         layout->addLayout(buttonsRow);
@@ -387,10 +506,19 @@ namespace BootstrapForge::Client::Generation
             this, [this] { PreviewCommand(); });
         QObject::connect(m_applyButton, &QPushButton::clicked,
             this, [this] { ApplyPlan(); });
+        QObject::connect(m_addFileButton, &QPushButton::clicked,
+            this, [this] { AddFileToPlan(); });
+        QObject::connect(m_scheduleRemovalButton, &QPushButton::clicked,
+            this, [this] { ScheduleFileRemoval(); });
+        QObject::connect(m_removePlanEntryButton, &QPushButton::clicked,
+            this, [this] { RemoveSelectedPlanEntry(); });
         QObject::connect(m_planTree, &QTreeWidget::currentItemChanged,
             this, [this](QTreeWidgetItem* current, QTreeWidgetItem*)
             {
                 m_contentPreview->clear();
+                m_contentPreview->setPlaceholderText(
+                    QStringLiteral("(empty placeholder file)"));
+                m_removePlanEntryButton->setEnabled(false);
                 if (current == nullptr || !m_plan)
                 {
                     m_contentPreviewLabel->setText(
@@ -407,11 +535,33 @@ namespace BootstrapForge::Client::Generation
 
                 const auto& entry = m_plan->Entries()[
                     static_cast<std::size_t>(entryIndex)];
-                if (entry.Kind != Application::Generation::GenerationEntryKind::File)
+                if (entry.Kind == Application::Generation::GenerationEntryKind::Directory)
                 {
                     m_contentPreviewLabel->setText(
                         QStringLiteral("Directory: %1")
                             .arg(ToQString(entry.RelativePath)));
+                    return;
+                }
+
+                m_removePlanEntryButton->setEnabled(true);
+
+                if (entry.Kind == Application::Generation::GenerationEntryKind::RemoveFile)
+                {
+                    m_contentPreviewLabel->setText(
+                        QStringLiteral("Existing file scheduled for removal: %1")
+                            .arg(ToQString(entry.RelativePath)));
+                    const QString absolutePath = QDir(m_workspaceRoot)
+                        .filePath(ToQString(entry.RelativePath));
+                    QFile existingFile(absolutePath);
+                    if (!existingFile.open(QIODevice::ReadOnly))
+                    {
+                        m_contentPreview->setPlaceholderText(
+                            QStringLiteral("The file will be checked and previewed before removal is confirmed.\n%1")
+                                .arg(existingFile.errorString()));
+                        return;
+                    }
+                    const QByteArray existingContents = existingFile.readAll();
+                    m_contentPreview->setPlainText(QString::fromUtf8(existingContents));
                     return;
                 }
 
@@ -443,6 +593,8 @@ namespace BootstrapForge::Client::Generation
             this, [this] { InvalidatePreview(); });
         QObject::connect(browsePackageButton, &QPushButton::clicked,
             this, [this] { SelectPackageManifest(); });
+
+        FitDialogToAvailableScreen(*this, QSize(1000, 760));
     }
 
     void GenerateDialog::InvalidatePreview()
@@ -450,6 +602,9 @@ namespace BootstrapForge::Client::Generation
         m_plan.reset();
         m_executionSummary.clear();
         m_applyButton->setEnabled(false);
+        m_addFileButton->setEnabled(false);
+        m_scheduleRemovalButton->setEnabled(false);
+        m_removePlanEntryButton->setEnabled(false);
         m_planTree->clear();
         m_contentPreview->clear();
         m_contentPreviewLabel->setText(
@@ -542,7 +697,11 @@ namespace BootstrapForge::Client::Generation
     void GenerateDialog::PreviewCommand()
     {
         m_plan.reset();
+        m_executionSummary.clear();
         m_applyButton->setEnabled(false);
+        m_addFileButton->setEnabled(false);
+        m_scheduleRemovalButton->setEnabled(false);
+        m_removePlanEntryButton->setEnabled(false);
         m_planTree->clear();
         m_contentPreview->clear();
         m_contentPreviewLabel->setText(
@@ -643,13 +802,47 @@ namespace BootstrapForge::Client::Generation
             return;
         }
 
+        RefreshPlanTree();
+
+        m_statusLabel->setText(QStringLiteral("Validated %1 planned paths under %2.%3")
+            .arg(m_plan->Entries().size())
+            .arg(m_workspaceRoot)
+            .arg(planOrigin.isEmpty() ? QString{} : QStringLiteral("\n\n%1").arg(planOrigin)));
+        m_applyButton->setEnabled(true);
+        m_addFileButton->setEnabled(true);
+        m_scheduleRemovalButton->setEnabled(true);
+    }
+
+    void GenerateDialog::RefreshPlanTree()
+    {
+        m_planTree->clear();
+        m_removePlanEntryButton->setEnabled(false);
+        if (!m_plan)
+        {
+            return;
+        }
+
         QTreeWidgetItem* firstFileItem = nullptr;
         for (std::size_t index = 0; index < m_plan->Entries().size(); ++index)
         {
             const auto& entry = m_plan->Entries()[index];
-            const QString contentBytes = entry.Content
-                ? QString::number(static_cast<qulonglong>(entry.Content->size()))
-                : QString{};
+            QString contentBytes;
+            if (entry.Content)
+            {
+                contentBytes = QString::number(
+                    static_cast<qulonglong>(entry.Content->size()));
+            }
+            else if (entry.Kind ==
+                Application::Generation::GenerationEntryKind::RemoveFile)
+            {
+                const QFileInfo existingFile(QDir(m_workspaceRoot).filePath(
+                    ToQString(entry.RelativePath)));
+                if (existingFile.isFile())
+                {
+                    contentBytes = QStringLiteral("%1 existing")
+                        .arg(existingFile.size());
+                }
+            }
             auto* item = new QTreeWidgetItem({
                 ToQString(entry.RelativePath),
                 KindText(entry.Kind),
@@ -658,7 +851,7 @@ namespace BootstrapForge::Client::Generation
                 QVariant::fromValue(static_cast<qulonglong>(index)));
             m_planTree->addTopLevelItem(item);
             if (firstFileItem == nullptr &&
-                entry.Kind == Application::Generation::GenerationEntryKind::File)
+                entry.Kind != Application::Generation::GenerationEntryKind::Directory)
             {
                 firstFileItem = item;
             }
@@ -668,12 +861,215 @@ namespace BootstrapForge::Client::Generation
         {
             m_planTree->setCurrentItem(firstFileItem);
         }
+        else
+        {
+            m_contentPreview->clear();
+            m_contentPreviewLabel->setText(
+                QStringLiteral("Select a file to preview its generated contents."));
+        }
+    }
 
-        m_statusLabel->setText(QStringLiteral("Validated %1 planned paths under %2.%3")
-            .arg(m_plan->Entries().size())
-            .arg(m_workspaceRoot)
-            .arg(planOrigin.isEmpty() ? QString{} : QStringLiteral("\n\n%1").arg(planOrigin)));
+    void GenerateDialog::AddFileToPlan()
+    {
+        if (!m_plan)
+        {
+            return;
+        }
+
+        bool accepted = false;
+        const QString path = QInputDialog::getText(
+            this,
+            QStringLiteral("Add file to plan"),
+            QStringLiteral("Workspace-relative file path:"),
+            QLineEdit::Normal,
+            QString{},
+            &accepted).trimmed();
+        if (!accepted)
+        {
+            return;
+        }
+
+        QStringList segments;
+        QString pathError;
+        if (!SplitSafeRelativePath(path, segments, pathError))
+        {
+            QMessageBox::warning(this, QStringLiteral("Invalid file path"), pathError);
+            return;
+        }
+
+        const QString normalizedPath = segments.join(QLatin1Char('/'));
+        if (!ValidatePlanFilePath(normalizedPath, pathError))
+        {
+            QMessageBox::warning(this, QStringLiteral("Conflicting plan paths"), pathError);
+            return;
+        }
+
+        const QString content = QInputDialog::getMultiLineText(
+            this,
+            QStringLiteral("Initial file contents"),
+            QStringLiteral("Enter contents, or leave blank for an empty placeholder:"),
+            QString{},
+            &accepted);
+        if (!accepted)
+        {
+            return;
+        }
+
+        const QByteArray utf8 = content.toUtf8();
+        m_plan->AddEntry({
+            Application::Generation::GenerationEntryKind::File,
+            ToFilesystemPath(normalizedPath),
+            std::string(utf8.constData(), static_cast<std::size_t>(utf8.size())),
+            {}});
+        m_executionSummary.clear();
+        RefreshPlanTree();
         m_applyButton->setEnabled(true);
+        m_addFileButton->setEnabled(true);
+        m_statusLabel->setText(QStringLiteral(
+            "Added %1 to the plan. Apply will preview any existing file before changing it.")
+            .arg(normalizedPath));
+    }
+
+    bool GenerateDialog::ValidatePlanFilePath(
+        const QString& normalizedPath,
+        QString& errorMessage) const
+    {
+        if (!m_plan)
+        {
+            errorMessage = QStringLiteral("Preview a command before editing its plan.");
+            return false;
+        }
+
+        for (const auto& entry : m_plan->Entries())
+        {
+            const QString existingPath = NormalizePlanPath(
+                ToQString(entry.RelativePath));
+            if (QString::compare(
+                    existingPath, normalizedPath, Qt::CaseInsensitive) == 0)
+            {
+                errorMessage = QStringLiteral(
+                    "The plan already contains this path: %1").arg(existingPath);
+                return false;
+            }
+
+            const QString pathWithSeparator = normalizedPath + QLatin1Char('/');
+            const QString existingWithSeparator = existingPath + QLatin1Char('/');
+            if (existingPath.startsWith(pathWithSeparator, Qt::CaseInsensitive))
+            {
+                errorMessage = QStringLiteral(
+                    "A planned item is inside the path you entered: %1")
+                    .arg(existingPath);
+                return false;
+            }
+            if (entry.Kind != Application::Generation::GenerationEntryKind::Directory &&
+                normalizedPath.startsWith(existingWithSeparator, Qt::CaseInsensitive))
+            {
+                errorMessage = QStringLiteral(
+                    "A planned file blocks the parent path: %1")
+                    .arg(existingPath);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void GenerateDialog::ScheduleFileRemoval()
+    {
+        if (!m_plan)
+        {
+            return;
+        }
+
+        bool accepted = false;
+        const QString path = QInputDialog::getText(
+            this,
+            QStringLiteral("Schedule file removal"),
+            QStringLiteral("Workspace-relative path of the existing file:"),
+            QLineEdit::Normal,
+            QString{},
+            &accepted).trimmed();
+        if (!accepted)
+        {
+            return;
+        }
+
+        QStringList segments;
+        QString errorMessage;
+        if (!SplitSafeRelativePath(path, segments, errorMessage))
+        {
+            QMessageBox::warning(this, QStringLiteral("Invalid file path"), errorMessage);
+            return;
+        }
+        const QString normalizedPath = segments.join(QLatin1Char('/'));
+        if (!ValidatePlanFilePath(normalizedPath, errorMessage))
+        {
+            QMessageBox::warning(this, QStringLiteral("Conflicting plan paths"), errorMessage);
+            return;
+        }
+
+        const QString absolutePath = QDir(m_workspaceRoot).filePath(normalizedPath);
+        const QFileInfo target(absolutePath);
+        if (!target.exists() || !target.isFile() || target.isSymLink())
+        {
+            QMessageBox::warning(
+                this,
+                QStringLiteral("File not found"),
+                QStringLiteral("Choose an existing regular file inside the project. No change was made."));
+            return;
+        }
+
+        m_plan->AddEntry({
+            Application::Generation::GenerationEntryKind::RemoveFile,
+            ToFilesystemPath(normalizedPath),
+            std::nullopt,
+            {}});
+        m_executionSummary.clear();
+        RefreshPlanTree();
+        m_applyButton->setEnabled(true);
+        m_addFileButton->setEnabled(true);
+        m_scheduleRemovalButton->setEnabled(true);
+        m_statusLabel->setText(QStringLiteral(
+            "Scheduled %1 for removal. Its contents will be previewed before you confirm deletion.")
+            .arg(normalizedPath));
+    }
+
+    void GenerateDialog::RemoveSelectedPlanEntry()
+    {
+        if (!m_plan)
+        {
+            return;
+        }
+        const auto* item = m_planTree->currentItem();
+        if (item == nullptr)
+        {
+            return;
+        }
+
+        const qulonglong entryIndex = item->data(0, Qt::UserRole).toULongLong();
+        if (entryIndex >= m_plan->Entries().size())
+        {
+            return;
+        }
+        const auto& entry = m_plan->Entries()[static_cast<std::size_t>(entryIndex)];
+        if (entry.Kind == Application::Generation::GenerationEntryKind::Directory)
+        {
+            return;
+        }
+
+        const QString removedPath = ToQString(entry.RelativePath);
+        if (!m_plan->RemoveEntry(static_cast<std::size_t>(entryIndex)))
+        {
+            return;
+        }
+
+        m_executionSummary.clear();
+        RefreshPlanTree();
+        m_applyButton->setEnabled(!m_plan->Entries().empty());
+        m_addFileButton->setEnabled(true);
+        m_scheduleRemovalButton->setEnabled(true);
+        m_statusLabel->setText(QStringLiteral(
+            "Removed %1 from the plan. No workspace file was deleted.")
+            .arg(removedPath));
     }
 
     void GenerateDialog::ApplyPlan()
@@ -683,13 +1079,28 @@ namespace BootstrapForge::Client::Generation
             return;
         }
 
+        const auto removalCount = static_cast<qulonglong>(std::count_if(
+            m_plan->Entries().begin(), m_plan->Entries().end(), [](const auto& entry)
+            {
+                return entry.Kind ==
+                    Application::Generation::GenerationEntryKind::RemoveFile;
+            }));
+        QString confirmation = QStringLiteral(
+            "Apply %1 planned paths to:\n\n%2?\n\n"
+            "Existing directories will be reused. Existing files will be previewed before replacement.")
+            .arg(m_plan->Entries().size())
+            .arg(m_workspaceRoot);
+        if (removalCount != 0)
+        {
+            confirmation += QStringLiteral(
+                "\n\n%1 file(s) are marked for removal. Each file's contents will be shown, and you must confirm each removal.")
+                .arg(removalCount);
+        }
+
         const auto answer = QMessageBox::question(
             this,
             QStringLiteral("Apply generation plan"),
-            QStringLiteral("Apply %1 planned paths to:\n\n%2?\n\n"
-                "Existing directories will be reused. Existing files will be previewed before replacement.")
-                .arg(m_plan->Entries().size())
-                .arg(m_workspaceRoot),
+            confirmation,
             QMessageBox::Apply | QMessageBox::Cancel,
             QMessageBox::Cancel);
         if (answer != QMessageBox::Apply)
@@ -713,6 +1124,12 @@ namespace BootstrapForge::Client::Generation
                 const std::string& cause)
             {
                 return AskFailureAction(this, path, cause);
+            },
+            [this](
+                const std::filesystem::path& path,
+                const std::string& existing)
+            {
+                return PreviewRemoval(this, path, existing);
             });
 
         std::ostringstream summary;
@@ -723,7 +1140,16 @@ namespace BootstrapForge::Client::Generation
             if (step.Succeeded && !step.Skipped)
             {
                 ++completed;
-                summary << "Applied: " << step.RelativePath.generic_string() << '\n';
+                const bool removed = std::any_of(
+                    m_plan->Entries().cbegin(),
+                    m_plan->Entries().cend(),
+                    [&step](const auto& entry)
+                    {
+                        return entry.RelativePath == step.RelativePath &&
+                            entry.Kind == Application::Generation::GenerationEntryKind::RemoveFile;
+                    });
+                summary << (removed ? "Removed: " : "Applied: ")
+                    << step.RelativePath.generic_string() << '\n';
             }
             if (step.Skipped)
             {

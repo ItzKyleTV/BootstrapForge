@@ -152,4 +152,34 @@ namespace BootstrapForge::Architecture::AST
         std::optional<std::string> m_content;
     };
 
+    class RemoveFileNode final : public Node
+    {
+    public:
+
+        RemoveFileNode(
+            std::string name,
+            Parsing::SourceSpan span)
+            :
+            Node(span),
+            m_name(std::move(name))
+        {
+        }
+
+        [[nodiscard]]
+        const std::string& Name() const noexcept
+        {
+            return m_name;
+        }
+
+        [[nodiscard]]
+        const char* KindName() const noexcept override
+        {
+            return "RemovedFile";
+        }
+
+    private:
+
+        std::string m_name;
+    };
+
 } // namespace BootstrapForge::Architecture::AST

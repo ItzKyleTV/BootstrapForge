@@ -211,6 +211,10 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
       <Project>{04C62A55-DEE4-3C14-893A-9ACDADB11664}</Project>
       <Name>BootstrapForge.Infrastructure</Name>
     </ProjectReference>
+    <ProjectReference Include="C:\EndlessProjects\BootstrapForge\.bootstrapforge\build\Client\BootstrapForge.Launcher.vcxproj">
+      <Project>{19DEEE40-CAA8-31BF-A755-1F34FAED378B}</Project>
+      <Name>BootstrapForge.Launcher</Name>
+    </ProjectReference>
     <ProjectReference Include="C:\EndlessProjects\BootstrapForge\.bootstrapforge\build\Tests\BootstrapForge.ReconciliationIntegrationTests.vcxproj">
       <Project>{6B9EE8E5-7CEF-31EA-B3F1-482D75EB9F3E}</Project>
       <Name>BootstrapForge.ReconciliationIntegrationTests</Name>

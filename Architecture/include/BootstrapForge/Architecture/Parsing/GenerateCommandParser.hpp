@@ -61,6 +61,12 @@ namespace BootstrapForge::Architecture::Parsing
         std::unique_ptr<AST::FileNode> ParseFile();
 
         [[nodiscard]]
+        std::unique_ptr<AST::FileNode> ParseAddFile();
+
+        [[nodiscard]]
+        std::unique_ptr<AST::RemoveFileNode> ParseRemoveFile();
+
+        [[nodiscard]]
         std::string ParseName();
 
         [[nodiscard]]
