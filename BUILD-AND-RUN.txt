@@ -57,3 +57,15 @@ if ($LASTEXITCODE -ne 0) { throw "CTest failed: $LASTEXITCODE" }
 Runtime notes
 The local-use Release preview does not include vc_redist.x64.exe. Install the Microsoft Visual C++ 2015–2022 x64 Redistributable if the machine lacks the required runtime. The preview is not a signed installer or a redistribution-cleared release; third-party notices/licensing and clean-machine qualification remain to be completed before broad redistribution.
 
+CI source archive and checksum
+A successful Windows CI run uploads an artifact named bootstrapforge-source-<12-character commit> after both Debug and Release build/test jobs pass. It contains one versioned source ZIP and its SHA-256 manifest, and is retained for 14 days. From the repository's Actions page, download both files from that artifact.
+
+Verify the checksum before extraction. Run this from the folder containing the downloaded ZIP and .sha256 file:
+
+$zip = Get-ChildItem -LiteralPath . -Filter 'BootstrapForge-source-*.zip'
+$expected = ((Get-Content -LiteralPath ($zip.FullName + '.sha256') -Raw).Trim() -split '\s+')[0]
+$actual = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actual -ne $expected) { throw 'Source ZIP checksum mismatch.' }
+Expand-Archive -LiteralPath $zip.FullName -DestinationPath .\BootstrapForge-source
+
+The archive is built from the exact commit tested by the workflow. It contains tracked source, shared project files, and this guide; it excludes CMakeUserPresets.json, generated build state, compiled executables/libraries, and Qt runtime payloads. The checked-in CMakePresets.json contains shared project build presets and remains part of the source tree.

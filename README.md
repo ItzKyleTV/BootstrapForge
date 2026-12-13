@@ -84,6 +84,20 @@ The standalone helper accepts `-Configuration Debug` or `-Configuration Release`
 
 To run the same clean Debug build and test sequence locally, follow the `Build-And-Test.ps1` instructions in [BUILD-AND-RUN.txt](BUILD-AND-RUN.txt).
 
+### Source archive from Windows CI
+
+After a successful Debug and Release run, the workflow's package-source job uploads the clean source archive as the artifact `bootstrapforge-source-<12-character commit>`. The artifact contains `BootstrapForge-source-<commit>.zip` and its adjacent `.sha256` checksum file. Artifacts are retained for 14 days. The archive contains the tracked project tree and build guide, without generated build state, user-specific CMake presets, compiled executables, or Qt runtime files.
+
+Download both files from the successful run's Actions page, then verify the archive in PowerShell before extracting:
+
+    $zip = Get-ChildItem -LiteralPath . -Filter 'BootstrapForge-source-*.zip'
+    $expected = ((Get-Content -LiteralPath ($zip.FullName + '.sha256') -Raw).Trim() -split '\s+')[0]
+    $actual = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actual -ne $expected) { throw 'Source ZIP checksum mismatch.' }
+    Expand-Archive -LiteralPath $zip.FullName -DestinationPath .\BootstrapForge-source
+
+Use the included BUILD-AND-RUN.txt for the clean Debug build and test instructions.
+
 ### Desktop deployment layout (Windows)
 
 The current GUI build output is isolated in `out/build/<preset>/client-package/<configuration>` and its debug symbols in `client-symbols`. The root launcher uses `client-package/<configuration>/BootstrapForge.Client.exe`. CLI and developer runtime convenience copies remain in `bin/<configuration>`. Shared test binaries, benchmark executables and PDBs are not copied into the current GUI package. Older `client-bin` and `bin` contents are left intact and are not used when staging a current distribution. `BootstrapForge.DeployTools` refreshes the CLI/runtime copies independently.
