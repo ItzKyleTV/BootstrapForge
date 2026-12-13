@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Graph,[Parameter(Mandatory=$true)][string]$Cli,[Parameter(Mandatory=$true)][string]$Benchmark,[Parameter(Mandatory=$true)][string]$Base)
+param([Parameter(Mandatory=$true)][string]$Graph,[Parameter(Mandatory=$true)][string]$Cli,[Parameter(Mandatory=$true)][string]$Benchmark,[Parameter(Mandatory=$true)][string]$Base,[Parameter(Mandatory=$true)][string]$Alternate)
 $ErrorActionPreference='Stop'
 $root=Join-Path $env:TEMP ('bf-observation-'+[Guid]::NewGuid().ToString('N'))
 $enc=[Text.UTF8Encoding]::new($false)
@@ -32,6 +32,16 @@ function Execute($s,$expected,$auth=$null){
     $rc=$LASTEXITCODE;Assert ($rc -eq $expected) "execute $($s.name) expected $expected got $rc $raw"
     WriteText "state/$($s.name)-execute-$expected.json" $raw
     $raw|ConvertFrom-Json
+}
+function ExecuteBenchmarkSmoke($s){
+    $raw=[string](& $Graph --run-observed-agent-task --workspace $root --manifest $s.path --expect-manifest $s.hash --authorize-observation $s.hash)
+    $rc=$LASTEXITCODE
+    Assert ($rc -eq 0 -or $rc -eq 8) "benchmark smoke $($s.name) returned non-benchmark exit $rc $raw"
+    WriteText "state/$($s.name)-execute-$rc.json" $raw
+    $result=$raw|ConvertFrom-Json
+    $status=if($rc -eq 0){'completed'}else{'stopped'}
+    Assert ($result.exitCode -eq $rc -and $result.status -eq $status) "benchmark smoke $($s.name) task outcome mismatch"
+    $result
 }
 WriteText state/source.txt 'stable source'
 $source=Ref state/source.txt
@@ -67,11 +77,13 @@ WriteText $short.log $original
 # Actual structured benchmark with deliberate slow fixture case, not a synthetic task sleep.
 foreach($kind in @('workload','toolchain','input')){WriteText "state/$kind.txt" "fixture-$kind"}
 $refs=@(foreach($kind in @('workload','toolchain','input')){[ordered]@{path="state/$kind.txt";blake3=(Digest $root "state/$kind.txt");role=$kind}})
-$catalog=[ordered]@{format='project-benchmark-catalog-v1';configuration='Release';toolchain='fixture-msvc';references=$refs;argumentTemplate=@('structured-sweep-regression',@{parameter='size'},@{parameter='enabled'},@{parameter='text'});metrics=@{allocationBytes=@{kind='uint64';unit='bytes'};elapsedMs=@{kind='number';unit='ms'}};cases=@([ordered]@{id='slow';label='slow case';parameters=@{size=200;enabled=$true;text='typed arg'};expectedCorrectness='oracle';samples=3;timeoutMilliseconds=2000;regressionPercent=100})}
+$catalog=[ordered]@{format='project-benchmark-catalog-v1';configuration='Release';toolchain='fixture-msvc';references=$refs;argumentTemplate=@('structured-sweep-regression',@{parameter='size'},@{parameter='enabled'},@{parameter='text'});metrics=@{allocationBytes=@{kind='uint64';unit='bytes'};elapsedMs=@{kind='number';unit='ms'}};cases=@([ordered]@{id='slow';label='slow case';parameters=@{size=200;enabled=$true;text='typed arg'};expectedCorrectness='oracle';samples=13;timeoutMilliseconds=2000;regressionPercent=100})}
 Save state/catalog.json $catalog
 $cat=Ref state/catalog.json
-$runner=Image $Benchmark;$baseImage=Image $Base
-$exec=[ordered]@{format='agent-task-benchmark-execution-v1';catalog=$cat;runner=$runner;baseline=$baseImage;candidate=$baseImage;case='slow';timeoutMilliseconds=30000}
+$runner=Image $Benchmark;$baseImage=Image $Base;$alternateImage=Image $Alternate
+# Use a deliberately slow fixture image on both sides so the task spans observation
+# polls. Its measured timing classification is diagnostic only in this smoke test.
+$exec=[ordered]@{format='agent-task-benchmark-execution-v1';catalog=$cat;runner=$runner;baseline=$alternateImage;candidate=$alternateImage;case='slow';timeoutMilliseconds=60000}
 Save state/bench.json $exec;$br=Ref state/bench.json
 $bench=Stage benchmark run_benchmark $br qualified $br.blake3 $cat.blake3
 $long=Selection long (Task long @($verify,$bench))
@@ -91,9 +103,11 @@ try{
         $cursor=$p.data.nextCursor
         if($p.data.status -eq 'incomplete' -and !$proc.HasExited){$incomplete=$true}
     }while($p.data.status -ne 'terminal_observed')
-    Assert ($proc.WaitForExit(10000) -and $proc.ExitCode -eq 0) 'native task process exit'
+    $waited=$proc.WaitForExit(10000)
+    Assert ($waited -and ($proc.ExitCode -eq 0 -or $proc.ExitCode -eq 8)) 'native task process exit'
 }catch{if(!$proc.HasExited){$proc.Kill();$proc.WaitForExit()};throw}
-Assert ($incomplete -and $seen.Count -gt 9 -and $polls -ge 2 -and $p.data.terminal.status -eq 'completed') 'live multi-stage observation'
+Assert ($incomplete -and $seen.Count -gt 9 -and $polls -ge 2 -and
+    ($p.data.terminal.status -eq 'completed' -or $p.data.terminal.status -eq 'stopped')) 'live multi-stage observation'
 $full=Observe $long $cursor 0 full 0 terminal-full
 $stdout=[IO.File]::ReadAllText("$root/state/long-stdout.json").TrimEnd([char]10)
 Assert ($full.data.receiptBytes -ceq $stdout -and $full.data.records.Count -eq 0) 'live exact terminal'
@@ -101,7 +115,9 @@ WriteText state/long-terminal.json $full.data.receiptBytes
 Assert ((Digest $root state/long-terminal.json) -eq $full.data.terminal.receiptBlake3) 'long terminal hash'
 $report=$full.data.receiptBytes|ConvertFrom-Json
 $native=$report.stageReceipts[1].receiptBytes|ConvertFrom-Json
-Assert ($native.nativeReportMatched -and $native.nativeExecution.jobQuiescent -and $native.nativeExecution.rootExitCode -eq 0) 'actual benchmark execution'
+Assert ($report.exitCode -eq $proc.ExitCode -and
+    (($proc.ExitCode -eq 0 -and $report.status -eq 'completed' -and $full.data.terminal.status -eq 'completed') -or
+     ($proc.ExitCode -eq 8 -and $report.status -eq 'stopped' -and $full.data.terminal.status -eq 'stopped'))) 'live task status receipt binding'
 function VerifyProcess($name,$selection,$expectedExit,$nativeEnvelope){
     $o=Observe $selection start 0 output 0 process-output
     Assert ($o.data.processCount -eq 1 -and $o.data.finishedProcesses -eq 1 -and $null -eq $o.data.activeProcess -and $null -eq $o.data.receiptBytes) 'native process count'
@@ -127,10 +143,48 @@ function VerifyProcess($name,$selection,$expectedExit,$nativeEnvelope){
     Assert ($next.data.records.Count -eq 0 -and $null -eq $next.data.receiptBytes) 'output cursor repeated bytes'
     return $finish
 }
-$longFinish=VerifyProcess long $long 0 $native
+function AssertBenchmarkReceipt($native,$samples,$expectedBaseline,$expectedCandidate){
+    $rc=[int]$native.nativeExecution.rootExitCode
+    Assert ($rc -eq 0 -or $rc -eq 8) 'benchmark runner exit not a qualified/regression outcome'
+    $expectedStatus=if($rc -eq 0){'qualified'}else{'regression_detected'}
+    Assert ($native.nativeReportMatched -and $native.nativeExecution.jobQuiescent -and
+        $native.nativeExecution.jobTerminatedProcesses -eq 0 -and $native.exitCode -eq $rc -and
+        $native.status -eq $expectedStatus) 'benchmark native receipt is not internally bound'
+    $report=$native.nativeReceiptBytes|ConvertFrom-Json
+    Assert ($report.format -eq 'project-benchmark-structured-v1' -and $report.status -eq $expectedStatus -and
+        $report.exitCode -eq $rc -and $report.baseline.blake3 -eq $expectedBaseline -and
+        $report.candidate.blake3 -eq $expectedCandidate -and $report.workload.caseId -eq 'slow' -and
+        $report.correctness.equivalent -eq $true -and $report.pairs.Count -eq $samples) 'structured benchmark report contract'
+    foreach($pair in $report.pairs){
+        Assert ($pair.baseline.exitCode -eq 0 -and $pair.candidate.exitCode -eq 0 -and
+            $pair.baseline.stdoutBytes -gt 0 -and $pair.candidate.stdoutBytes -gt 0) 'benchmark sample process evidence'
+    }
+    return $report
+}
+$longBenchmark=AssertBenchmarkReceipt $native 13 $alternateImage.blake3 $alternateImage.blake3
+$longFinish=VerifyProcess long $long $native.nativeExecution.rootExitCode $native
+# Deterministic end-to-end regression decision using the existing alternate image,
+# whose structured-sweep-regression case adds a controlled 100 ms candidate delay.
+$catalog.cases[0].samples=3;$catalog.cases[0].regressionPercent=30
+Save state/regression-catalog.json $catalog;$regCat=Ref state/regression-catalog.json
+$exec.catalog=$regCat;$exec.baseline=$baseImage;$exec.candidate=$alternateImage
+Save state/regression-bench.json $exec;$regBenchRef=Ref state/regression-bench.json
+$regStage=Stage regression run_benchmark $regBenchRef qualified $regBenchRef.blake3 $regCat.blake3
+$regression=Selection regression (Task regression @($verify,$regStage))
+$regResult=Execute $regression 8
+Assert ($regResult.status -eq 'stopped' -and $regResult.exitCode -eq 8 -and
+    $regResult.stageReceipts[1].nativeStatus -eq 'regression_detected' -and
+    $regResult.stageReceipts[1].nativeExitCode -eq 8) 'deterministic benchmark regression task outcome'
+$regNative=$regResult.stageReceipts[1].receiptBytes|ConvertFrom-Json
+$regReport=AssertBenchmarkReceipt $regNative 3 $baseImage.blake3 $alternateImage.blake3
+Assert ($regReport.summary.regressionDetected -eq $true -and
+    $regReport.summary.regressionThresholdPercent -eq 30 -and
+    $regReport.summary.slowerPairs -eq 3 -and $regReport.summary.wallChangePercent -ge 30) 'controlled genuine regression detection'
+$regFinish=VerifyProcess regression $regression 8 $regNative
 # Actual benchmark failure, with terminal stopped result.
 $catalog.cases[0].expectedCorrectness='wrong'
 Save state/failing-catalog.json $catalog;$badCat=Ref state/failing-catalog.json
+$exec.baseline=$baseImage;$exec.candidate=$baseImage
 $exec.catalog=$badCat;Save state/failing-bench.json $exec;$badRef=Ref state/failing-bench.json
 $badStage=Stage benchmark run_benchmark $badRef qualified $badRef.blake3 $badCat.blake3
 $failed=Selection failure (Task failure @($verify,$badStage))
@@ -142,13 +196,15 @@ $failureFinish=VerifyProcess failure $failed 2 $failedReceipt
 # Larger actual native report must preserve an exact bounded prefix, not claim all bytes streamed.
 $catalog.cases[0].expectedCorrectness='oracle';$catalog.cases[0].samples=21
 Save state/large-catalog.json $catalog;$largeCat=Ref state/large-catalog.json
+$exec.baseline=$baseImage;$exec.candidate=$baseImage
 $exec.catalog=$largeCat;$exec.timeoutMilliseconds=120000
 Save state/large-bench.json $exec;$largeRef=Ref state/large-bench.json
 $largeStage=Stage benchmark run_benchmark $largeRef qualified $largeRef.blake3 $largeCat.blake3
 $large=Selection large (Task large @($verify,$largeStage))
-$r=Execute $large 0
+$r=ExecuteBenchmarkSmoke $large
 $largeNative=$r.stageReceipts[1].receiptBytes|ConvertFrom-Json
-$largeFinish=VerifyProcess large $large 0 $largeNative
+$largeReport=AssertBenchmarkReceipt $largeNative 21 $baseImage.blake3 $baseImage.blake3
+$largeFinish=VerifyProcess large $large $largeNative.nativeExecution.rootExitCode $largeNative
 Assert ($largeFinish.prefixTruncated -and $largeFinish.prefixBytes -eq 8192 -and $largeFinish.observedLogBytes -gt 8192) 'bounded output prefix'
 # Preflight refusal after exclusive open cannot be treated as a terminal success.
 $stale=Selection stale (Task stale @($verify))
@@ -161,5 +217,5 @@ WriteText state/source.txt 'stable source'
 $other=Selection other (Task other @($verify))
 WriteText $other.log $original
 $r=Observe $other start 0 summary 2 wrong-run;Assert ($r.data.reason -eq 'observation_chain') 'run identity'
-Save state/qualification.json ([ordered]@{format='wa09a-observation-fixture-v1';workspace=$workspace;shortCompleted=$true;longCompleted=$true;nativeFailureRetained=$true;liveIncompleteObserved=$incomplete;polls=$polls;pairedPolls=$pairedPolls;physicalReadBytes=$physicalReadBytes;incrementalSummaryBytes=$incremental;repeatedPrefixSummaryBytes=$repeated;terminalReceiptBytes=$full.data.terminal.receiptByteCount;observedRecords=$seen.Count;refusals=8;preflightIncomplete=$true;rawChildLogStreaming=$true;processIdentities=3;prefixTruncated=$largeFinish.prefixTruncated;largeOutputBytes=$largeFinish.observedLogBytes;largePrefixBytes=$largeFinish.prefixBytes;longOutputBytes=$longFinish.observedLogBytes;failureOutputBytes=$failureFinish.observedLogBytes;processLivenessVerified=$false;elapsedSpeedupMeasured=$false})
-'WA09a actual live observation, exact terminal receipt, failure and cursor refusals passed'
+Save state/qualification.json ([ordered]@{format='wa09a-observation-fixture-v1';workspace=$workspace;shortCompleted=$true;longObservationPassed=$true;longTaskStatus=$report.status;longTaskExitCode=$report.exitCode;longBenchmarkStatus=$longBenchmark.status;nativeFailureRetained=$true;controlledRegressionDetected=$true;regressionWallChangePercent=$regReport.summary.wallChangePercent;liveIncompleteObserved=$incomplete;polls=$polls;pairedPolls=$pairedPolls;physicalReadBytes=$physicalReadBytes;incrementalSummaryBytes=$incremental;repeatedPrefixSummaryBytes=$repeated;terminalReceiptBytes=$full.data.terminal.receiptByteCount;observedRecords=$seen.Count;refusals=8;preflightIncomplete=$true;rawChildLogStreaming=$true;processIdentities=4;prefixTruncated=$largeFinish.prefixTruncated;largeOutputBytes=$largeFinish.observedLogBytes;largePrefixBytes=$largeFinish.prefixBytes;longOutputBytes=$longFinish.observedLogBytes;failureOutputBytes=$failureFinish.observedLogBytes;regressionOutputBytes=$regFinish.observedLogBytes;processLivenessVerified=$false;elapsedSpeedupMeasured=$false})
+'WA09a live observation smoke, bound benchmark receipts, deterministic regression and refusal cases passed'

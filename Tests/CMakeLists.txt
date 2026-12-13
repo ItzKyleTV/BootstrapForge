@@ -1794,7 +1794,8 @@ if(MSVC AND CMAKE_GENERATOR MATCHES "^Visual Studio 17 2022")
             -Graph "$<TARGET_FILE:BootstrapForgeDependencyGraph>"
             -Cli "$<TARGET_FILE:BootstrapForgeCLI>"
             -Benchmark "$<TARGET_FILE:BootstrapForgeProjectBenchmark>"
-            -Base "$<TARGET_FILE:BootstrapForge.ProjectBenchmarkFixture>")
+            -Base "$<TARGET_FILE:BootstrapForge.ProjectBenchmarkFixture>"
+            -Alternate "$<TARGET_FILE:BootstrapForge.ProjectBenchmarkAlternate>")
     set_tests_properties(BootstrapForge.AgentTaskObservationTests PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 endif()
 
@@ -1806,7 +1807,8 @@ if(MSVC AND CMAKE_GENERATOR MATCHES "^Visual Studio 17 2022")
             -Graph "$<TARGET_FILE:BootstrapForgeDependencyGraph>"
             -Cli "$<TARGET_FILE:BootstrapForgeCLI>"
             -Benchmark "$<TARGET_FILE:BootstrapForgeProjectBenchmark>"
-            -Base "$<TARGET_FILE:BootstrapForge.ProjectBenchmarkFixture>")
+            -Base "$<TARGET_FILE:BootstrapForge.ProjectBenchmarkFixture>"
+            -Alternate "$<TARGET_FILE:BootstrapForge.ProjectBenchmarkAlternate>")
     set_tests_properties(BootstrapForge.AgentQualificationTests PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 endif()
 

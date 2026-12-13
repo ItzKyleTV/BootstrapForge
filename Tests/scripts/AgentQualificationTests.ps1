@@ -1,6 +1,6 @@
-param([Parameter(Mandatory=$true)][string]$Graph,[Parameter(Mandatory=$true)][string]$Cli,[Parameter(Mandatory=$true)][string]$Benchmark,[Parameter(Mandatory=$true)][string]$Base)
+param([Parameter(Mandatory=$true)][string]$Graph,[Parameter(Mandatory=$true)][string]$Cli,[Parameter(Mandatory=$true)][string]$Benchmark,[Parameter(Mandatory=$true)][string]$Base,[Parameter(Mandatory=$true)][string]$Alternate)
 # Reuse actual benchmark, task and process observations in the qualified fixture.
-. "$PSScriptRoot/AgentTaskObservationTests.ps1" -Graph $Graph -Cli $Cli -Benchmark $Benchmark -Base $Base
+. "$PSScriptRoot/AgentTaskObservationTests.ps1" -Graph $Graph -Cli $Cli -Benchmark $Benchmark -Base $Base -Alternate $Alternate
 $ErrorActionPreference='Stop'
 function FileSelection($p,$role,$expected=$null){[ordered]@{path=$p;role=$role;expectBlake3=$expected}}
 function ObservationSelection($sel,$status){
