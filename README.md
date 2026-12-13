@@ -75,6 +75,13 @@ The v1 journal is retained for explicit inspection. It records default-stream by
 File creation is a separate flow. A parent must already exist; the tool does not recursively create unselected parents. Read-only recovery inspection does not authorize restoration.
 
 See BootstrapForgeRoadmap.md and BootstrapForgeReconciliationAssessment.md for implementation status, design limits, and verification records.
+
+## Windows CI
+
+The [Windows Debug build and tests workflow](.github/workflows/windows-debug-tests.yml) runs for pull requests targeting `master` and can also be started with `workflow_dispatch`. It uses a Windows Server 2022 x64 runner, installs Qt 6.11.2 for MSVC 2022 x64, and invokes `Build-And-Test.ps1` with an external build directory and CTest parallelism set to 8. The helper configures the Visual Studio 2022 x64/v143 generator, builds Debug, and runs all registered CTest cases. Configure, build, and test output is uploaded as a diagnostic log artifact even when a step fails. The workflow uses read-only repository contents permission and does not publish releases or binaries.
+
+To run the same clean Debug build and test sequence locally, follow the `Build-And-Test.ps1` instructions in [BUILD-AND-RUN.txt](BUILD-AND-RUN.txt).
+
 ### Desktop deployment layout (Windows)
 
 The current GUI build output is isolated in `out/build/<preset>/client-package/<configuration>` and its debug symbols in `client-symbols`. The root launcher uses `client-package/<configuration>/BootstrapForge.Client.exe`. CLI and developer runtime convenience copies remain in `bin/<configuration>`. Shared test binaries, benchmark executables and PDBs are not copied into the current GUI package. Older `client-bin` and `bin` contents are left intact and are not used when staging a current distribution. `BootstrapForge.DeployTools` refreshes the CLI/runtime copies independently.
