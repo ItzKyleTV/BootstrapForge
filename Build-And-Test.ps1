@@ -4,6 +4,9 @@ param(
     [ValidateNotNullOrEmpty()]
     [string]$QtRoot,
 
+    [ValidateSet('Debug', 'Release')]
+    [string]$Configuration = 'Debug',
+
     [string]$BuildRoot,
 
     [ValidateRange(1, 256)]
@@ -219,7 +222,7 @@ if ([string]::IsNullOrWhiteSpace($BuildRoot)) {
     if (Test-IsInsideSource $defaultParent) {
         Stop-BuildAndTest 'Could not choose a default build folder outside the source tree. Pass -BuildRoot with a fresh external directory.'
     }
-    $BuildRoot = Join-Path $defaultParent ('Debug-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N'))
+    $BuildRoot = Join-Path $defaultParent ($Configuration + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N'))
 }
 
 try {
@@ -254,6 +257,7 @@ Write-Host "Qt: $QtRoot (version $qtVersion; required components Core, Gui, Widg
 Write-Host "Visual Studio 2022: $visualStudioPath (v143 x64; Windows SDK $windowsSdkVersion)"
 Write-Host "CMake: $($cmake.Path) (version $($cmake.Version))"
 Write-Host "Build directory: $BuildRoot"
+Write-Host "Configuration: $Configuration"
 Write-Host "Parallelism: $Parallelism"
 
 $configureArguments = @(
@@ -274,16 +278,16 @@ if ($stepExitCode -ne 0) {
     Stop-BuildAndTest "Step 'configure' failed with exit code $stepExitCode." $stepExitCode
 }
 
-$buildArguments = @('--build', $BuildRoot, '--config', 'Debug', '--parallel', [string]$Parallelism)
+$buildArguments = @('--build', $BuildRoot, '--config', $Configuration, '--parallel', [string]$Parallelism)
 Write-Host ('Build argv: ' + (ConvertTo-Json -InputObject $buildArguments -Compress))
-Write-Host 'Step: Debug build'
+Write-Host "Step: $Configuration build"
 & $cmake.Path @buildArguments
 $stepExitCode = $LASTEXITCODE
 if ($stepExitCode -ne 0) {
     Stop-BuildAndTest "Step 'build' failed with exit code $stepExitCode." $stepExitCode
 }
 
-$testArguments = @('--test-dir', $BuildRoot, '--build-config', 'Debug', '--parallel', [string]$Parallelism, '--output-on-failure')
+$testArguments = @('--test-dir', $BuildRoot, '--build-config', $Configuration, '--parallel', [string]$Parallelism, '--output-on-failure')
 Write-Host ('CTest argv: ' + (ConvertTo-Json -InputObject $testArguments -Compress))
 Write-Host 'Step: CTest'
 & $ctest @testArguments

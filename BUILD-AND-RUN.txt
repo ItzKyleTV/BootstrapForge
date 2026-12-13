@@ -8,7 +8,11 @@ Quick Debug build and full test suite
 $qt = 'C:\Qt\6.11.2\msvc2022_64' # Change to your Qt 6.11+ MSVC x64 installation.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-And-Test.ps1 -QtRoot $qt -Parallelism 8
 
-The helper configures Visual Studio 2022 x64/v143, builds Debug, and runs the complete registered CTest suite. It creates a uniquely named build directory outside the source tree under your local application data. To choose a destination explicitly, add -BuildRoot 'C:\BFBuild\Debug'. An explicit path must be new or empty; the helper refuses to reuse or delete a non-empty or configured directory. It preserves paths with spaces and reports the exact failing step and exit code.
+The helper configures Visual Studio 2022 x64/v143, builds Debug, and runs the complete registered CTest suite. Debug is the default. To build and test Release, add `-Configuration Release`:
+
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-And-Test.ps1 -QtRoot $qt -Configuration Release -Parallelism 8
+
+The `-Configuration` parameter accepts only `Debug` or `Release`. The helper creates a uniquely named build directory outside the source tree under your local application data, with the selected configuration in its name. To choose a destination explicitly, add `-BuildRoot 'C:\BFBuild\Debug'` or `-BuildRoot 'C:\BFBuild\Release'`. An explicit path must be new or empty; the helper refuses to reuse or delete a non-empty or configured directory. It preserves paths with spaces and reports the exact failing step and exit code.
 
 Prerequisites
 - Windows x64.
@@ -32,6 +36,7 @@ Open an x64 Native Tools / Developer PowerShell for Visual Studio 2022. Set $sou
 
 $source = (Resolve-Path '.').Path
 $build = 'C:\BFBuild\Manual-Debug'
+$configuration = 'Debug' # Set to Release for a Release build and test run.
 $qt = 'C:\Qt\6.11.2\msvc2022_64'
 $configureArgs = @(
   '-S', $source,
@@ -44,9 +49,9 @@ $configureArgs = @(
 )
 & cmake @configureArgs
 if ($LASTEXITCODE -ne 0) { throw "Configure failed: $LASTEXITCODE" }
-& cmake --build $build --config Debug --parallel 8
+& cmake --build $build --config $configuration --parallel 8
 if ($LASTEXITCODE -ne 0) { throw "Build failed: $LASTEXITCODE" }
-& ctest --test-dir $build --build-config Debug --parallel 8 --output-on-failure
+& ctest --test-dir $build --build-config $configuration --parallel 8 --output-on-failure
 if ($LASTEXITCODE -ne 0) { throw "CTest failed: $LASTEXITCODE" }
 
 Runtime notes

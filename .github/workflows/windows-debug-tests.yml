@@ -1,4 +1,4 @@
-name: Windows Debug build and tests
+name: Windows Debug and Release build and tests
 
 on:
   pull_request:
@@ -11,9 +11,15 @@ permissions:
 
 jobs:
   windows-debug:
-    name: Windows 2022 x64 / Debug
+    name: Windows 2022 x64 / ${{ matrix.configuration }}
     runs-on: windows-2022
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+    env:
+      CONFIGURATION: ${{ matrix.configuration }}
 
     steps:
       - name: Check out source
@@ -22,9 +28,10 @@ jobs:
       - name: Prepare diagnostic log directory
         shell: pwsh
         run: |
-          $logDirectory = Join-Path $env:RUNNER_TEMP 'bootstrapforge-ci-logs'
+          $configurationTag = $env:CONFIGURATION
+          $logDirectory = Join-Path $env:RUNNER_TEMP "bootstrapforge-ci-logs-$configurationTag"
           New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
-          Set-Content -LiteralPath (Join-Path $logDirectory 'workflow.log') -Value 'Windows Debug CI initialized.'
+          Set-Content -LiteralPath (Join-Path $logDirectory 'workflow.log') -Value "Windows $env:CONFIGURATION CI initialized."
           Set-Content -LiteralPath (Join-Path $logDirectory 'configure.log') -Value 'Configure was not reached. See build-and-test.log and workflow.log.'
           Set-Content -LiteralPath (Join-Path $logDirectory 'build.log') -Value 'Build was not reached. See build-and-test.log and workflow.log.'
           Set-Content -LiteralPath (Join-Path $logDirectory 'ctest.log') -Value 'CTest was not reached. See build-and-test.log and workflow.log.'
@@ -47,25 +54,29 @@ jobs:
         env:
           QT_ROOT: ${{ steps.qt.outputs.qt-root-dir }}
         run: |
-          Add-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'bootstrapforge-ci-logs\workflow.log') -Value "Qt root: $env:QT_ROOT"
-          Add-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'bootstrapforge-ci-logs\workflow.log') -Value 'Qt version: 6.11.2'
-          Add-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'bootstrapforge-ci-logs\workflow.log') -Value 'Qt architecture: win64_msvc2022_64; archive: qtbase (Core, Gui, Widgets)'
+          $configurationTag = $env:CONFIGURATION
+          $workflowLog = Join-Path (Join-Path $env:RUNNER_TEMP "bootstrapforge-ci-logs-$configurationTag") 'workflow.log'
+          Add-Content -LiteralPath $workflowLog -Value "Qt root: $env:QT_ROOT"
+          Add-Content -LiteralPath $workflowLog -Value 'Qt version: 6.11.2'
+          Add-Content -LiteralPath $workflowLog -Value 'Qt architecture: win64_msvc2022_64; archive: qtbase (Core, Gui, Widgets)'
+          Add-Content -LiteralPath $workflowLog -Value "Configuration: $env:CONFIGURATION"
 
-      - name: Build Debug and run all CTest cases
+      - name: Build ${{ matrix.configuration }} and run all CTest cases
         shell: pwsh
         env:
           QT_ROOT: ${{ steps.qt.outputs.qt-root-dir }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
-          $logDirectory = Join-Path $env:RUNNER_TEMP 'bootstrapforge-ci-logs'
+          $configurationTag = $env:CONFIGURATION
+          $logDirectory = Join-Path $env:RUNNER_TEMP "bootstrapforge-ci-logs-$configurationTag"
           $fullLog = Join-Path $logDirectory 'build-and-test.log'
           $attempt = if ([string]::IsNullOrWhiteSpace($env:GITHUB_RUN_ATTEMPT)) { '1' } else { $env:GITHUB_RUN_ATTEMPT }
-          $buildRoot = Join-Path $env:RUNNER_TEMP "bootstrapforge-q18-$env:GITHUB_RUN_ID-$attempt-debug"
+          $buildRoot = Join-Path $env:RUNNER_TEMP "bootstrapforge-q19-$env:GITHUB_RUN_ID-$attempt-$configurationTag"
           $helper = Join-Path $env:GITHUB_WORKSPACE 'Build-And-Test.ps1'
           Add-Content -LiteralPath (Join-Path $logDirectory 'workflow.log') -Value "Build root: $buildRoot"
           Add-Content -LiteralPath (Join-Path $logDirectory 'workflow.log') -Value "Helper: $helper"
 
-          & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $helper -QtRoot $env:QT_ROOT -BuildRoot $buildRoot -Parallelism 8 2>&1 | Tee-Object -FilePath $fullLog
+          & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $helper -QtRoot $env:QT_ROOT -Configuration $env:CONFIGURATION -BuildRoot $buildRoot -Parallelism 8 2>&1 | Tee-Object -FilePath $fullLog
           $helperExitCode = $LASTEXITCODE
           Set-Content -LiteralPath (Join-Path $logDirectory 'exit-code.txt') -Value "Build helper exit code: $helperExitCode"
 
@@ -96,11 +107,11 @@ jobs:
             exit $helperExitCode
           }
 
-      - name: Upload configure, build, and CTest logs
+      - name: Upload ${{ matrix.configuration }} configure, build, and CTest logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-2022-debug-diagnostics
-          path: ${{ runner.temp }}/bootstrapforge-ci-logs/
+          name: windows-2022-${{ matrix.configuration }}-diagnostics
+          path: ${{ runner.temp }}/bootstrapforge-ci-logs-${{ matrix.configuration }}/
           if-no-files-found: warn
           retention-days: 14
