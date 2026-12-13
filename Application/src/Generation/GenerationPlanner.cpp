@@ -74,6 +74,79 @@ namespace BootstrapForge::Application::Generation
                 segment.filename() == segment;
         }
 
+        // A guarded edit can name a canonical existing-file path directly
+        // without emitting directory creation operations. This narrow form
+        // is root-relative and deliberately not available for create/remove.
+        bool IsSafeGuardedEditPath(std::string_view name)
+        {
+            if (name.size() > 1024 || name.find('/') == std::string_view::npos)
+                return false;
+            while (!name.empty())
+            {
+                const auto slash = name.find('/');
+                const auto segment = name.substr(0, slash);
+                if (segment.empty() || segment.size() > 255 || segment.front() == ' ' ||
+                    !std::all_of(segment.begin(), segment.end(), [](unsigned char c) {
+                        return c >= 0x20 && c <= 0x7e;
+                    }) || !IsSafeSegment(std::string(segment)))
+                    return false;
+                const auto folded = FoldCase(std::string(segment));
+                const auto stem = folded.substr(0, folded.find('.'));
+                if (folded == ".git" || folded == ".bootstrapforge" ||
+                    folded.ends_with(".bfjournal") || folded.starts_with(".bf-journal-") ||
+                    stem == "com0" || stem == "lpt0" || stem == "conin$" || stem == "conout$")
+                    return false;
+                if (slash == std::string_view::npos) return true;
+                name.remove_prefix(slash + 1);
+            }
+            return false;
+        }
+
+        std::vector<GenerationEditOperation> BuildEditOperations(
+            const Architecture::AST::EditFileNode& editFile)
+        {
+            std::vector<GenerationEditOperation> operations;
+            operations.reserve(editFile.Edits().size());
+            for (const auto& declaration : editFile.Edits())
+            {
+                GenerationEditKind kind = GenerationEditKind::Replace;
+                switch (declaration.Kind)
+                {
+                case Architecture::AST::EditOperationKind::Replace:
+                    kind = GenerationEditKind::Replace;
+                    break;
+                case Architecture::AST::EditOperationKind::InsertBefore:
+                    kind = GenerationEditKind::InsertBefore;
+                    break;
+                case Architecture::AST::EditOperationKind::InsertAfter:
+                    kind = GenerationEditKind::InsertAfter;
+                    break;
+                case Architecture::AST::EditOperationKind::RemoveText:
+                    kind = GenerationEditKind::RemoveText;
+                    break;
+                }
+                operations.push_back({
+                    kind, declaration.Search, declaration.Content, declaration.Span});
+            }
+            return operations;
+        }
+
+        bool IsPathTraversalName(const std::string& name)
+        {
+            if (name == "." || name == "..")
+            {
+                return true;
+            }
+            if (name.find('/') != std::string::npos ||
+                name.find('\\') != std::string::npos)
+            {
+                return true;
+            }
+            const std::filesystem::path path = PathFromUtf8(name);
+            return path.is_absolute() || path.has_root_name() ||
+                path.has_root_directory();
+        }
+
         bool AddFileEntry(
             const std::string& name,
             std::optional<std::string> content,
@@ -82,35 +155,55 @@ namespace BootstrapForge::Application::Generation
             const std::filesystem::path& parent,
             std::vector<GenerationPlanEntry>& entries,
             std::map<std::string, GenerationEntryKind>& destinations,
-            Architecture::Diagnostics::DiagnosticEngine& diagnostics)
+            Architecture::Diagnostics::DiagnosticEngine& diagnostics,
+            std::vector<GenerationEditOperation> edits = {},
+            std::optional<std::string> expectedSourceFingerprint = std::nullopt)
         {
-            if (!IsSafeSegment(name))
+            const bool guardedRootPath = kind == GenerationEntryKind::EditFile &&
+                parent.empty() && expectedSourceFingerprint.has_value() &&
+                IsSafeGuardedEditPath(name);
+            if (!IsSafeSegment(name) && !guardedRootPath)
             {
                 diagnostics.Error(
                     span,
                     kind == GenerationEntryKind::RemoveFile
                         ? "Invalid or unsafe file removal name: '" + name + "'."
-                        : "Invalid or unsafe generated file name: '" + name + "'.");
+                        : "Invalid or unsafe generated file name: '" + name + "'.",
+                    IsPathTraversalName(name)
+                        ? "PATH_TRAVERSAL"
+                        : "INVALID_FILENAME");
                 return false;
             }
 
             const std::filesystem::path filePath =
                 parent / PathFromUtf8(name);
             const std::string key = FoldCase(filePath.generic_string());
-            if (!destinations.emplace(key, kind).second)
+            const auto existing = destinations.find(key);
+            if (existing != destinations.end())
             {
                 diagnostics.Error(
                     span,
                     "Duplicate case-insensitive generation destination: '" +
-                        filePath.generic_string() + "'.");
+                        filePath.generic_string() + "'.",
+                    existing->second == GenerationEntryKind::EditFile ||
+                        kind == GenerationEntryKind::EditFile
+                        ? "CONFLICTING_DESTINATION_OPERATIONS"
+                        : (existing->second == GenerationEntryKind::Directory ||
+                            kind == GenerationEntryKind::Directory
+                            ? "FILE_DIRECTORY_CONFLICT"
+                            : "DUPLICATE_DESTINATION"),
+                    filePath.generic_string());
                 return false;
             }
+            destinations.emplace(key, kind);
 
             entries.push_back(GenerationPlanEntry{
                 kind,
                 filePath,
                 std::move(content),
-                span});
+                span,
+                std::move(edits),
+                std::move(expectedSourceFingerprint)});
             return true;
         }
 
@@ -126,7 +219,10 @@ namespace BootstrapForge::Application::Generation
             {
                 diagnostics.Error(
                     container.Span(),
-                    "Invalid or unsafe generation container name: '" + name + "'.");
+                    "Invalid or unsafe generation container name: '" + name + "'.",
+                    IsPathTraversalName(name)
+                        ? "PATH_TRAVERSAL"
+                        : "INVALID_FILENAME");
                 return false;
             }
 
@@ -134,18 +230,20 @@ namespace BootstrapForge::Application::Generation
             std::string key = relative.generic_string();
             std::transform(key.begin(), key.end(), key.begin(),
                 [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
-            const auto [found, inserted] = destinations.emplace(
-                key, GenerationEntryKind::Directory);
-            static_cast<void>(found);
-
-            if (!inserted)
+            const auto found = destinations.find(key);
+            if (found != destinations.end())
             {
                 diagnostics.Error(
                     container.Span(),
                     "Duplicate case-insensitive generation destination: '" +
-                        relative.generic_string() + "'.");
+                        relative.generic_string() + "'.",
+                    found->second == GenerationEntryKind::Directory
+                        ? "DUPLICATE_DESTINATION"
+                        : "FILE_DIRECTORY_CONFLICT",
+                    relative.generic_string());
                 return false;
             }
+            destinations.emplace(key, GenerationEntryKind::Directory);
 
             entries.push_back(GenerationPlanEntry{
                 GenerationEntryKind::Directory,
@@ -170,22 +268,26 @@ namespace BootstrapForge::Application::Generation
                     dynamic_cast<const Architecture::AST::FileNode*>(child.get());
                 const auto* removeFile =
                     dynamic_cast<const Architecture::AST::RemoveFileNode*>(child.get());
-                if (file == nullptr && removeFile == nullptr)
+                const auto* editFile =
+                    dynamic_cast<const Architecture::AST::EditFileNode*>(child.get());
+                if (file == nullptr && removeFile == nullptr && editFile == nullptr)
                 {
                     diagnostics.Error(
                         child->Span(),
-                        "Unsupported node in generation command.");
+                        "Unsupported node in generation command.",
+                        "UNSUPPORTED_OPERATION");
                     return false;
                 }
 
                 const bool removing = removeFile != nullptr;
+                const bool editing = editFile != nullptr;
                 const std::string& fileName = removing
                     ? removeFile->Name()
-                    : file->Name();
+                    : (editing ? editFile->Name() : file->Name());
                 const auto& span = removing
                     ? removeFile->Span()
-                    : file->Span();
-                const auto content = removing
+                    : (editing ? editFile->Span() : file->Span());
+                const auto content = removing || editing
                     ? std::optional<std::string>{}
                     : std::optional<std::string>{
                         file->Content().value_or(std::string{})};
@@ -196,11 +298,17 @@ namespace BootstrapForge::Application::Generation
                     span,
                     removing
                         ? GenerationEntryKind::RemoveFile
-                        : GenerationEntryKind::File,
+                        : (editing
+                            ? GenerationEntryKind::EditFile
+                            : GenerationEntryKind::File),
                     relative,
                     entries,
                     destinations,
-                    diagnostics))
+                    diagnostics,
+                    editing ? BuildEditOperations(*editFile)
+                        : std::vector<GenerationEditOperation>{},
+                    editing ? editFile->ExpectedSourceFingerprint()
+                        : std::optional<std::string>{}))
                 {
                     return false;
                 }
@@ -255,6 +363,20 @@ namespace BootstrapForge::Application::Generation
                 continue;
             }
 
+            if (const auto* editFile =
+                dynamic_cast<const Architecture::AST::EditFileNode*>(child.get()))
+            {
+                if (!AddFileEntry(
+                    editFile->Name(), std::nullopt, editFile->Span(),
+                    GenerationEntryKind::EditFile, {}, entries, destinations,
+                    diagnostics, BuildEditOperations(*editFile),
+                    editFile->ExpectedSourceFingerprint()))
+                {
+                    return std::nullopt;
+                }
+                continue;
+            }
+
             const auto* branch =
                 dynamic_cast<const Architecture::AST::BranchNode*>(child.get());
             const auto* folder =
@@ -266,13 +388,52 @@ namespace BootstrapForge::Application::Generation
             {
                 diagnostics.Error(
                     child->Span(),
-                    "Only branch, folder, or file declarations are allowed at the root of generate.");
+                    "Only branch, folder, or file declarations are allowed at the root of generate.",
+                    "INVALID_DECLARATION_NESTING");
                 return std::nullopt;
             }
 
             if (!AddContainer(
                 *container, {}, entries, destinations, diagnostics))
             {
+                return std::nullopt;
+            }
+        }
+
+        for (const auto& entry : entries)
+        {
+            const std::string key = FoldCase(
+                entry.RelativePath.generic_string());
+            for (std::size_t separator = key.find('/');
+                separator != std::string::npos;
+                separator = key.find('/', separator + 1))
+            {
+                const auto parent = destinations.find(key.substr(0, separator));
+                if (parent != destinations.end() &&
+                    parent->second != GenerationEntryKind::Directory)
+                {
+                    diagnostics.Error(entry.Span,
+                        "A planned file destination blocks parent path '" +
+                            key.substr(0, separator) + "'.",
+                        "FILE_DIRECTORY_CONFLICT");
+                    return std::nullopt;
+                }
+            }
+
+            if (entry.Kind == GenerationEntryKind::Directory)
+            {
+                continue;
+            }
+
+            const std::string childPrefix = key + "/";
+            const auto child = destinations.lower_bound(childPrefix);
+            if (child != destinations.end() &&
+                child->first.starts_with(childPrefix))
+            {
+                diagnostics.Error(entry.Span,
+                    "A planned file destination cannot contain another planned path: '" +
+                        key + "'.",
+                    "FILE_DIRECTORY_CONFLICT");
                 return std::nullopt;
             }
         }

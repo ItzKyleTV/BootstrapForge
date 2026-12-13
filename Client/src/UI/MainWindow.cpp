@@ -1,15 +1,23 @@
 #include <BootstrapForge/Client/UI/MainWindow.hpp>
 
+#include <BootstrapForge/Client/Build/BundledCliResolver.hpp>
 #include <BootstrapForge/Client/Build/CMakeProjectController.hpp>
+#include <BootstrapForge/Client/Build/CTestRunArguments.hpp>
 #include <BootstrapForge/Client/Editor/EditorDocument.hpp>
 #include <BootstrapForge/Client/Editor/EditorManager.hpp>
 #include <BootstrapForge/Client/Generation/GenerateDialog.hpp>
+#include <BootstrapForge/Client/Generation/ReconciliationUpdateRunner.hpp>
 #include <BootstrapForge/Client/Project/ProjectTree.hpp>
 
 #include <QAction>
+#include <QByteArray>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QCloseEvent>
+#include <QCoreApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonParseError>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDockWidget>
@@ -18,6 +26,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QFont>
+#include <QFontDatabase>
 #include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -31,6 +40,8 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMetaObject>
+#include <QPointer>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
@@ -48,12 +59,16 @@
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
+#include <QUuid>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
 
 #include <algorithm>
 #include <functional>
+#include <string>
+#include <thread>
+#include <vector>
 
 namespace
 {
@@ -69,6 +84,61 @@ namespace
     bool HasSensitiveRemoteData(const QString& remote)
     {
         return HasEmbeddedRemoteCredentials(remote) || !QUrl(remote).query().isEmpty();
+    }
+
+    bool PresentReconciliationApproval(
+        QWidget* parent,
+        const QString& prompt)
+    {
+        if (prompt.trimmed().isEmpty())
+        {
+            return false;
+        }
+
+        QDialog dialog(parent);
+        dialog.setWindowTitle(QStringLiteral("Reconciliation Update Approval"));
+        dialog.setModal(true);
+        dialog.resize(920, 650);
+        dialog.setMinimumSize(700, 480);
+
+        auto* layout = new QVBoxLayout(&dialog);
+        auto* explanation = new QLabel(
+            QStringLiteral(
+                "This approval covers only this stage. A later decline or failure may leave "
+                "earlier approved updates in place. The journal is retained; rollback is not automatic."),
+            &dialog);
+        explanation->setWordWrap(true);
+        layout->addWidget(explanation);
+
+        auto* details = new QPlainTextEdit(&dialog);
+        details->setReadOnly(true);
+        details->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+        details->setPlainText(prompt);
+        details->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        layout->addWidget(details, 1);
+
+        auto* buttons = new QDialogButtonBox(
+            QDialogButtonBox::Yes | QDialogButtonBox::No, &dialog);
+        buttons->button(QDialogButtonBox::Yes)->setText(
+            QStringLiteral("Approve this stage"));
+        buttons->button(QDialogButtonBox::No)->setText(
+            QStringLiteral("Decline"));
+        buttons->button(QDialogButtonBox::No)->setDefault(true);
+        buttons->button(QDialogButtonBox::No)->setAutoDefault(true);
+        QObject::connect(buttons, &QDialogButtonBox::accepted,
+            &dialog, &QDialog::accept);
+        QObject::connect(buttons, &QDialogButtonBox::rejected,
+            &dialog, &QDialog::reject);
+        layout->addWidget(buttons);
+
+        return dialog.exec() == QDialog::Accepted;
+    }
+
+    bool IsBLAKE3Hex(const QString& value)
+    {
+        static const QRegularExpression pattern(
+            QStringLiteral("^[0-9A-Fa-f]{64}$"));
+        return pattern.match(value).hasMatch();
     }
 
     bool IsGitHubRepositoryUrl(const QString& remote)
@@ -461,8 +531,17 @@ namespace BootstrapForge::Client::UI
 
         RebuildTestMenu({});
         UpdateEditorActions();
+        UpdateProjectActionAvailability();
 
         ShowReadyMessage();
+    }
+
+    MainWindow::~MainWindow()
+    {
+        if (m_reconciliationUpdateThread.joinable())
+        {
+            m_reconciliationUpdateThread.join();
+        }
     }
 
     void MainWindow::ConfigureWindow()
@@ -540,6 +619,22 @@ namespace BootstrapForge::Client::UI
             QKeySequence(QStringLiteral("Ctrl+Shift+G")));
         m_generateAction->setStatusTip(
             QStringLiteral("Preview and apply a BootstrapForge generate command"));
+
+        m_reconciliationPreviewAction = new QAction(
+            QStringLiteral("Review Reconciliation Updates..."), this);
+        m_reconciliationPreviewAction->setStatusTip(QStringLiteral(
+            "Read-only preview of existing-file updates; no workspace files are changed"));
+
+        m_scopedReconciliationPreviewAction = new QAction(
+            QStringLiteral("Preview Reconciliation (Read-only)..."), this);
+        m_scopedReconciliationPreviewAction->setStatusTip(QStringLiteral(
+            "Preview reconciliation with an optional exact exclusion list; leave it blank for a full scan"));
+
+        m_reconciliationApplyAction = new QAction(
+            QStringLiteral("Apply Reviewed Reconciliation Updates..."), this);
+        m_reconciliationApplyAction->setStatusTip(QStringLiteral(
+            "Apply the last complete update review with separate batch, file, and journal approvals"));
+        m_reconciliationApplyAction->setEnabled(false);
 
         m_copyDirectoryTreeAction = new QAction(
             QStringLiteral("Copy Directory Tree for AI"), this);
@@ -681,6 +776,8 @@ namespace BootstrapForge::Client::UI
         m_openAction->setEnabled(true);
         m_saveAction->setEnabled(false);
         m_generateAction->setEnabled(false);
+        m_reconciliationPreviewAction->setEnabled(false);
+        m_scopedReconciliationPreviewAction->setEnabled(false);
         m_gitStatusAction->setEnabled(false);
         m_createBranchAction->setEnabled(false);
         m_switchBranchAction->setEnabled(false);
@@ -769,6 +866,9 @@ namespace BootstrapForge::Client::UI
         projectMenu->addAction(m_openProjectAction);
         projectMenu->addSeparator();
         projectMenu->addAction(m_generateAction);
+        projectMenu->addAction(m_scopedReconciliationPreviewAction);
+        projectMenu->addAction(m_reconciliationPreviewAction);
+        projectMenu->addAction(m_reconciliationApplyAction);
         projectMenu->addSeparator();
         projectMenu->addAction(m_copyDirectoryTreeAction);
         projectMenu->addAction(m_exportDirectoryTreeAction);
@@ -1283,6 +1383,13 @@ namespace BootstrapForge::Client::UI
                 }
             });
 
+        connect(m_reconciliationPreviewAction, &QAction::triggered,
+            this, [this] { PreviewReconciliation(true); });
+        connect(m_scopedReconciliationPreviewAction, &QAction::triggered,
+            this, [this] { PreviewReconciliation(false); });
+        connect(m_reconciliationApplyAction, &QAction::triggered,
+            this, [this] { ApplyReviewedReconciliationUpdates(); });
+
         connect(m_copyDirectoryTreeAction, &QAction::triggered,
             this, [this] { CopyDirectoryTreeForAi(); });
         connect(m_exportDirectoryTreeAction, &QAction::triggered,
@@ -1387,30 +1494,9 @@ namespace BootstrapForge::Client::UI
             m_buildController,
             &Build::CMakeProjectController::BusyChanged,
             this,
-            [this](bool busy)
+            [this](bool)
             {
-                const bool hasProject =
-                    !m_projectTree->WorkspaceRoot().isEmpty();
-                m_newAction->setEnabled(!busy);
-                m_openProjectAction->setEnabled(!busy);
-                m_openAction->setEnabled(!busy);
-                m_generateAction->setEnabled(hasProject && !busy);
-                m_copyDirectoryTreeAction->setEnabled(hasProject && !busy);
-                m_exportDirectoryTreeAction->setEnabled(hasProject && !busy);
-                m_saveAction->setEnabled(!busy);
-                m_buildAction->setEnabled(hasProject && !busy);
-                m_runAction->setEnabled(hasProject && !busy);
-                m_configureAction->setEnabled(hasProject && !busy);
-                m_gitStatusAction->setEnabled(hasProject && !busy);
-                m_createBranchAction->setEnabled(hasProject && !busy);
-                m_switchBranchAction->setEnabled(hasProject && !busy);
-                m_stashChangesAction->setEnabled(hasProject && !busy);
-                m_commitChangesAction->setEnabled(hasProject && !busy);
-                m_applyStashAction->setEnabled(hasProject && !busy);
-                m_popStashAction->setEnabled(hasProject && !busy);
-                UpdateGitActionAvailability();
-                RebuildTestMenu(m_testNames);
-                UpdateEditorActions();
+                UpdateProjectActionAvailability();
             });
 
         connect(
@@ -1565,6 +1651,7 @@ namespace BootstrapForge::Client::UI
             {
                 UpdateEditorActions();
                 UpdateEditorProperties();
+                UpdateReconciliationActionAvailability();
                 m_outputEditor->appendPlainText(
                     QStringLiteral(
                         "[EDITOR] %1 %2")
@@ -1598,6 +1685,11 @@ namespace BootstrapForge::Client::UI
             this,
             [this](const QString& path)
             {
+                m_lastReconciliationWorkspaceRoot.clear();
+                m_lastReconciliationManifestPath.clear();
+                m_lastReconciliationUpdateIdentity = {};
+                UpdateReconciliationActionAvailability();
+
                 m_outputEditor->appendPlainText(
                     QStringLiteral(
                         "[EDITOR] Saved: %1")
@@ -1646,7 +1738,9 @@ namespace BootstrapForge::Client::UI
         }
 
         m_testMenu->clear();
-        const bool canUseProject = !m_projectTree->WorkspaceRoot().isEmpty();
+        const bool hasProject = !m_projectTree->WorkspaceRoot().isEmpty();
+        const bool updateBusy = m_reconciliationUpdateRunning.load();
+        const bool canUseProject = hasProject && !updateBusy;
         const bool canRun = canUseProject && !m_buildController->IsBusy();
         m_testAction->setEnabled(canUseProject);
         if (m_testButton != nullptr)
@@ -1666,9 +1760,13 @@ namespace BootstrapForge::Client::UI
             QString emptyMessage;
             QAction* emptyAction = m_testMenu->addAction(
                 QString{});
-            if (!canUseProject)
+            if (!hasProject)
             {
                 emptyMessage = QStringLiteral("Open a project to discover tests");
+            }
+            else if (updateBusy)
+            {
+                emptyMessage = QStringLiteral("A reconciliation update is running");
             }
             else if (m_buildController->IsBusy())
             {
@@ -1696,8 +1794,11 @@ namespace BootstrapForge::Client::UI
         QAction* runAllAction = m_testMenu->addAction(
             QStringLiteral("Run All Tests (%1)").arg(testNames.size()));
         runAllAction->setEnabled(canRun);
-        connect(runAllAction, &QAction::triggered, m_buildController,
-            &Build::CMakeProjectController::RunAllTests);
+        connect(runAllAction, &QAction::triggered, this,
+            [this]
+            {
+                RunAllTests();
+            });
         m_testMenu->addSeparator();
 
         for (const QString& testName : testNames)
@@ -1711,6 +1812,38 @@ namespace BootstrapForge::Client::UI
                     m_buildController->RunTest(testName);
                 });
         }
+    }
+
+    void MainWindow::RunAllTests()
+    {
+        QSettings settings(
+            QSettings::IniFormat,
+            QSettings::UserScope,
+            QStringLiteral("BootstrapForge"),
+            QStringLiteral("BootstrapForge.Client"));
+
+        const int previousParallelism = std::clamp(
+            settings.value(QStringLiteral("tests/maxParallelism"), 1).toInt(),
+            Build::MinimumRunAllTestsParallelism,
+            Build::MaximumRunAllTestsParallelism);
+        bool accepted = false;
+        const int maximumConcurrentTests = QInputDialog::getInt(
+            this,
+            QStringLiteral("Run All Tests"),
+            QStringLiteral("Maximum tests running at once (1 = serial):"),
+            previousParallelism,
+            Build::MinimumRunAllTestsParallelism,
+            Build::MaximumRunAllTestsParallelism,
+            1,
+            &accepted);
+        if (!accepted)
+        {
+            return;
+        }
+
+        settings.setValue(
+            QStringLiteral("tests/maxParallelism"), maximumConcurrentTests);
+        m_buildController->RunAllTests(maximumConcurrentTests);
     }
 
     void MainWindow::ResetWindowLayout()
@@ -1835,6 +1968,8 @@ namespace BootstrapForge::Client::UI
         m_buildAction->setEnabled(false);
         m_runAction->setEnabled(false);
         m_configureAction->setEnabled(false);
+        m_reconciliationPreviewAction->setEnabled(false);
+        m_scopedReconciliationPreviewAction->setEnabled(false);
         m_copyDirectoryTreeAction->setEnabled(false);
         m_exportDirectoryTreeAction->setEnabled(false);
         m_gitStatusAction->setEnabled(false);
@@ -2328,9 +2463,11 @@ Before returning the command, check that braces and parentheses are balanced, ev
     {
         const bool hasProject = m_projectTree != nullptr &&
             !m_projectTree->WorkspaceRoot().isEmpty();
+        const bool updateBusy = m_reconciliationUpdateRunning.load();
         const bool canUseProjectGit = hasProject &&
             m_buildController != nullptr && !m_buildController->IsBusy() &&
-            m_gitPushProcess == nullptr && m_githubLoginProcess == nullptr;
+            !updateBusy && m_gitPushProcess == nullptr &&
+            m_githubLoginProcess == nullptr;
 
         m_gitStatusAction->setEnabled(canUseProjectGit);
         m_createBranchAction->setEnabled(canUseProjectGit);
@@ -2342,7 +2479,7 @@ Before returning the command, check that braces and parentheses are balanced, ev
         m_applyStashAction->setEnabled(canUseProjectGit);
         m_popStashAction->setEnabled(canUseProjectGit);
         m_githubLoginAction->setEnabled(m_githubLoginProcess == nullptr &&
-            m_gitPushProcess == nullptr);
+            m_gitPushProcess == nullptr && !updateBusy);
     }
 
     QString MainWindow::GitExecutable() const
@@ -3288,13 +3425,121 @@ Before returning the command, check that braces and parentheses are balanced, ev
     {
         const bool hasDocument = m_editorManager != nullptr &&
             m_editorManager->CurrentDocument() != nullptr;
-        const bool canEdit = hasDocument && !m_buildController->IsBusy();
+        const bool canEdit = hasDocument &&
+            !m_buildController->IsBusy() &&
+            !m_reconciliationUpdateRunning.load();
         m_saveAction->setEnabled(canEdit);
         m_undoAction->setEnabled(canEdit);
         m_redoAction->setEnabled(canEdit);
         m_cutAction->setEnabled(canEdit);
         m_copyAction->setEnabled(canEdit);
         m_pasteAction->setEnabled(canEdit);
+    }
+
+    void MainWindow::UpdateReconciliationActionAvailability()
+    {
+        if (m_reconciliationPreviewAction == nullptr ||
+            m_scopedReconciliationPreviewAction == nullptr ||
+            m_reconciliationApplyAction == nullptr ||
+            m_projectTree == nullptr ||
+            m_buildController == nullptr)
+        {
+            return;
+        }
+
+        const QString configuredRoot = m_projectTree->WorkspaceRoot();
+        const bool hasProject = !configuredRoot.isEmpty();
+        const bool busy = m_buildController->IsBusy() ||
+            m_reconciliationUpdateRunning.load();
+        const bool previewAvailable =
+            hasProject && !busy && m_reconciliationPreviewProcess == nullptr;
+        m_reconciliationPreviewAction->setEnabled(previewAvailable);
+        m_scopedReconciliationPreviewAction->setEnabled(previewAvailable);
+
+        bool sameWorkspace = false;
+        if (hasProject && !m_lastReconciliationWorkspaceRoot.isEmpty())
+        {
+            const QString currentRoot = QDir::cleanPath(
+                QFileInfo(configuredRoot).absoluteFilePath());
+            const QString reviewedRoot = QDir::cleanPath(
+                QFileInfo(m_lastReconciliationWorkspaceRoot).absoluteFilePath());
+#ifdef Q_OS_WIN
+            sameWorkspace = currentRoot.compare(
+                reviewedRoot, Qt::CaseInsensitive) == 0;
+#else
+            sameWorkspace = currentRoot == reviewedRoot;
+#endif
+        }
+
+        bool hasModifiedDocument = false;
+        if (m_editorManager != nullptr && m_workspaceTabs != nullptr)
+        {
+            for (int index = 0; index < m_workspaceTabs->count(); ++index)
+            {
+                if (m_editorManager->IsEditorTab(index) &&
+                    m_editorManager->IsModified(index))
+                {
+                    hasModifiedDocument = true;
+                    break;
+                }
+            }
+        }
+
+        const bool validIdentity =
+            IsBLAKE3Hex(m_lastReconciliationUpdateIdentity.value(
+                QStringLiteral("manifestBlake3")).toString()) &&
+            IsBLAKE3Hex(m_lastReconciliationUpdateIdentity.value(
+                QStringLiteral("reconciliationBlake3")).toString()) &&
+            IsBLAKE3Hex(m_lastReconciliationUpdateIdentity.value(
+                QStringLiteral("updateBatchBlake3")).toString());
+        const bool validManifest =
+            !m_lastReconciliationManifestPath.isEmpty() &&
+            QFileInfo(m_lastReconciliationManifestPath).isFile();
+        const bool noConflictingGitOperation =
+            m_gitPushProcess == nullptr && m_githubLoginProcess == nullptr;
+
+        m_reconciliationApplyAction->setEnabled(
+            hasProject && !busy &&
+            m_reconciliationPreviewProcess == nullptr &&
+            sameWorkspace && validManifest && validIdentity &&
+            !hasModifiedDocument && noConflictingGitOperation);
+    }
+
+    void MainWindow::UpdateProjectActionAvailability()
+    {
+        if (m_buildController == nullptr || m_projectTree == nullptr)
+        {
+            return;
+        }
+
+        const bool hasProject = !m_projectTree->WorkspaceRoot().isEmpty();
+        const bool buildBusy = m_buildController->IsBusy();
+        const bool updateBusy = m_reconciliationUpdateRunning.load();
+        const bool busy = buildBusy || updateBusy;
+
+        m_newAction->setEnabled(!busy);
+        m_openProjectAction->setEnabled(!busy);
+        m_openAction->setEnabled(!busy);
+        m_generateAction->setEnabled(hasProject && !busy);
+        m_copyDirectoryTreeAction->setEnabled(hasProject && !busy);
+        m_exportDirectoryTreeAction->setEnabled(hasProject && !busy);
+        m_buildAction->setEnabled(hasProject && !busy);
+        m_runAction->setEnabled(hasProject && !busy);
+        m_configureAction->setEnabled(hasProject && !busy);
+
+        if (m_workspaceTabs != nullptr)
+        {
+            m_workspaceTabs->setEnabled(!updateBusy);
+        }
+        if (m_projectTree != nullptr)
+        {
+            m_projectTree->setEnabled(!updateBusy);
+        }
+
+        UpdateGitActionAvailability();
+        RebuildTestMenu(m_testNames);
+        UpdateEditorActions();
+        UpdateReconciliationActionAvailability();
     }
 
     bool MainWindow::ConfirmUnsavedDocuments()
@@ -3332,6 +3577,14 @@ Before returning the command, check that braces and parentheses are balanced, ev
 
     void MainWindow::closeEvent(QCloseEvent* event)
     {
+        if (m_reconciliationUpdateRunning.load())
+        {
+            ShowInformationMessage(QStringLiteral(
+                "Wait for the reconciliation update to finish before closing BootstrapForge."));
+            event->ignore();
+            return;
+        }
+
         if (m_gitPushProcess != nullptr || m_githubLoginProcess != nullptr)
         {
             const auto closeAnyway = QMessageBox::warning(
@@ -3492,9 +3745,579 @@ Before returning the command, check that braces and parentheses are balanced, ev
         });
     }
 
+    void MainWindow::ApplyReviewedReconciliationUpdates()
+    {
+        if (m_reconciliationUpdateRunning.load() ||
+            m_buildController->IsBusy() ||
+            m_reconciliationPreviewProcess != nullptr ||
+            m_gitPushProcess != nullptr ||
+            m_githubLoginProcess != nullptr)
+        {
+            ShowInformationMessage(QStringLiteral(
+                "Wait for the current project operation to finish before applying reviewed updates."));
+            return;
+        }
+
+        const QString configuredRoot = m_projectTree->WorkspaceRoot();
+        const QFileInfo workspaceInfo(configuredRoot);
+        if (configuredRoot.isEmpty() || !workspaceInfo.isDir())
+        {
+            ShowErrorMessage(QStringLiteral(
+                "Open the reviewed project workspace before applying updates."));
+            return;
+        }
+        const QString workspaceRoot = QDir::cleanPath(
+            workspaceInfo.absoluteFilePath());
+        const QString reviewedRoot = QDir::cleanPath(
+            QFileInfo(m_lastReconciliationWorkspaceRoot).absoluteFilePath());
+#ifdef Q_OS_WIN
+        const bool sameWorkspace = workspaceRoot.compare(
+            reviewedRoot, Qt::CaseInsensitive) == 0;
+#else
+        const bool sameWorkspace = workspaceRoot == reviewedRoot;
+#endif
+        if (!sameWorkspace ||
+            !QFileInfo(m_lastReconciliationManifestPath).isFile() ||
+            !IsBLAKE3Hex(m_lastReconciliationUpdateIdentity.value(
+                QStringLiteral("manifestBlake3")).toString()) ||
+            !IsBLAKE3Hex(m_lastReconciliationUpdateIdentity.value(
+                QStringLiteral("reconciliationBlake3")).toString()) ||
+            !IsBLAKE3Hex(m_lastReconciliationUpdateIdentity.value(
+                QStringLiteral("updateBatchBlake3")).toString()))
+        {
+            ShowInformationMessage(QStringLiteral(
+                "The reviewed update identity is no longer available for this project. Run a fresh read-only review."));
+            return;
+        }
+
+        QStringList openDocumentPaths;
+        const QString activeDocumentPath = m_editorManager->CurrentFilePath();
+        for (int index = 0; index < m_workspaceTabs->count(); ++index)
+        {
+            if (!m_editorManager->IsEditorTab(index))
+            {
+                continue;
+            }
+            if (m_editorManager->IsModified(index))
+            {
+                ShowInformationMessage(QStringLiteral(
+                    "Save or discard all open editor changes, then run a fresh update review before applying."));
+                return;
+            }
+            openDocumentPaths.push_back(m_editorManager->FilePath(index));
+        }
+        if (!activeDocumentPath.isEmpty())
+        {
+            openDocumentPaths.removeOne(activeDocumentPath);
+            openDocumentPaths.push_back(activeDocumentPath);
+        }
+
+        const QString journalDirectory = QDir(workspaceRoot).filePath(
+            QStringLiteral(".bootstrapforge/journals"));
+        if (!QFileInfo(journalDirectory).isDir())
+        {
+            ShowInformationMessage(QStringLiteral(
+                "The existing .bootstrapforge/journals directory is required for a journaled update. "
+                "Create it, then run a fresh read-only review."));
+            return;
+        }
+
+        const QString manifestPath = QFileInfo(
+            m_lastReconciliationManifestPath).absoluteFilePath();
+        const QString journalFile = QStringLiteral("reconciliation-update-%1.bfjournal")
+            .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+
+        std::vector<std::string> arguments;
+        const auto appendArgument = [&arguments](const QString& value)
+        {
+            const QByteArray utf8 = value.toUtf8();
+            arguments.emplace_back(
+                utf8.constData(),
+                static_cast<std::size_t>(utf8.size()));
+        };
+        appendArgument(QStringLiteral("reconcile-update"));
+        appendArgument(QStringLiteral("--workspace"));
+        appendArgument(workspaceRoot);
+        appendArgument(QStringLiteral("--manifest-file"));
+        appendArgument(manifestPath);
+        appendArgument(QStringLiteral("--journal-file"));
+        appendArgument(journalFile);
+        appendArgument(QStringLiteral("--expect-manifest-blake3"));
+        appendArgument(m_lastReconciliationUpdateIdentity.value(
+            QStringLiteral("manifestBlake3")).toString());
+        appendArgument(QStringLiteral("--expect-reconciliation-blake3"));
+        appendArgument(m_lastReconciliationUpdateIdentity.value(
+            QStringLiteral("reconciliationBlake3")).toString());
+        appendArgument(QStringLiteral("--expect-update-batch-blake3"));
+        appendArgument(m_lastReconciliationUpdateIdentity.value(
+            QStringLiteral("updateBatchBlake3")).toString());
+        appendArgument(QStringLiteral("--json"));
+
+        if (m_reconciliationUpdateThread.joinable())
+        {
+            m_reconciliationUpdateThread.join();
+        }
+        m_lastReconciliationWorkspaceRoot.clear();
+        m_lastReconciliationManifestPath.clear();
+        m_lastReconciliationUpdateIdentity = {};
+        m_reconciliationUpdateRunning.store(true);
+        UpdateProjectActionAvailability();
+        statusBar()->showMessage(QStringLiteral(
+            "Update preflight is running. Each batch, file, and journal stage will ask for approval."));
+        m_outputEditor->appendPlainText(QStringLiteral(
+            "[RECONCILIATION UPDATE] Started journaled update preflight for %1")
+            .arg(QDir::toNativeSeparators(workspaceRoot)));
+
+        const QPointer<MainWindow> window(this);
+        try
+        {
+            m_reconciliationUpdateThread = std::thread(
+                [window,
+                    arguments = std::move(arguments),
+                    workspaceRoot,
+                    manifestPath,
+                    journalFile,
+                    openDocumentPaths]() mutable
+                {
+                    const auto approve = [window](std::string_view prompt)
+                    {
+                        if (window.isNull())
+                        {
+                            return false;
+                        }
+
+                        const QString promptText = QString::fromUtf8(
+                            prompt.data(),
+                            static_cast<qsizetype>(prompt.size()));
+                        bool accepted = false;
+                        const bool invoked = QMetaObject::invokeMethod(
+                            window.data(),
+                            [&accepted, window, promptText]
+                            {
+                                if (!window.isNull())
+                                {
+                                    accepted = PresentReconciliationApproval(
+                                        window.data(), promptText);
+                                }
+                            },
+                            Qt::BlockingQueuedConnection);
+                        return invoked && accepted && !window.isNull();
+                    };
+
+                    auto report = Generation::ReconciliationUpdateRunner::Run(
+                        arguments, approve);
+                    if (window.isNull())
+                    {
+                        return;
+                    }
+
+                    const bool queued = QMetaObject::invokeMethod(
+                        window.data(),
+                        [window,
+                            report = std::move(report),
+                            workspaceRoot,
+                            manifestPath,
+                            journalFile,
+                            openDocumentPaths]() mutable
+                        {
+                            if (window.isNull())
+                            {
+                                return;
+                            }
+
+                            if (window->m_reconciliationUpdateThread.joinable())
+                            {
+                                window->m_reconciliationUpdateThread.join();
+                            }
+                            window->m_reconciliationUpdateRunning.store(false);
+
+                            const QByteArray jsonBytes = QByteArray::fromStdString(
+                                report.Json);
+                            QJsonParseError parseError;
+                            const QJsonDocument resultDocument =
+                                QJsonDocument::fromJson(jsonBytes, &parseError);
+                            const bool validJson =
+                                parseError.error == QJsonParseError::NoError &&
+                                resultDocument.isObject();
+                            const QString resultText = validJson
+                                ? QString::fromUtf8(resultDocument.toJson(
+                                    QJsonDocument::Indented))
+                                : QString::fromUtf8(jsonBytes);
+
+                            QString output = QStringLiteral(
+                                "[RECONCILIATION UPDATE EXECUTION]\n"
+                                "Workspace: %1\n"
+                                "Manifest: %2\n"
+                                "Journal: %3\n"
+                                "CLI exit code: %4\n\n%5")
+                                .arg(QDir::toNativeSeparators(workspaceRoot))
+                                .arg(QDir::toNativeSeparators(manifestPath))
+                                .arg(journalFile)
+                                .arg(report.ExitCode)
+                                .arg(resultText.isEmpty()
+                                    ? QStringLiteral("(The CLI returned no JSON output.)")
+                                    : resultText);
+                            if (!report.Diagnostics.empty())
+                            {
+                                output += QStringLiteral("\n\nCLI diagnostics:\n%1")
+                                    .arg(QString::fromUtf8(
+                                        report.Diagnostics.data(),
+                                        static_cast<qsizetype>(
+                                            report.Diagnostics.size())));
+                            }
+
+                            window->m_projectTree->Refresh();
+                            for (int index = window->m_workspaceTabs->count() - 1;
+                                index >= 0;
+                                --index)
+                            {
+                                if (window->m_editorManager->IsEditorTab(index))
+                                {
+                                    static_cast<void>(
+                                        window->m_editorManager->CloseEditor(index));
+                                }
+                            }
+
+                            QStringList reloadErrors;
+                            for (const QString& path : openDocumentPaths)
+                            {
+                                if (!QFileInfo(path).isFile())
+                                {
+                                    reloadErrors.push_back(QStringLiteral(
+                                        "Could not reload missing editor file: %1")
+                                        .arg(QDir::toNativeSeparators(path)));
+                                    continue;
+                                }
+
+                                QString error;
+                                if (!window->m_editorManager->OpenFile(path, error))
+                                {
+                                    reloadErrors.push_back(error);
+                                }
+                            }
+                            if (!reloadErrors.isEmpty())
+                            {
+                                output += QStringLiteral("\n\nEditor refresh warnings:\n%1")
+                                    .arg(reloadErrors.join(QLatin1Char('\n')));
+                            }
+
+                            window->UpdateEditorProperties();
+                            window->UpdateProjectActionAvailability();
+                            window->m_outputEditor->appendPlainText(output);
+                            window->m_outputDock->show();
+                            window->m_outputDock->raise();
+                            window->statusBar()->showMessage(
+                                report.ExitCode == 0
+                                    ? QStringLiteral(
+                                        "Reconciliation update finished; its journal was retained. See Output.")
+                                    : QStringLiteral(
+                                        "Reconciliation update finished with exit code %1; see Output.")
+                                        .arg(report.ExitCode),
+                                10000);
+                        },
+                        Qt::QueuedConnection);
+                    if (!queued && !window.isNull())
+                    {
+                        window->m_reconciliationUpdateRunning.store(false);
+                    }
+                });
+        }
+        catch (...)
+        {
+            m_reconciliationUpdateRunning.store(false);
+            UpdateProjectActionAvailability();
+            ShowErrorMessage(QStringLiteral(
+                "The reconciliation update worker could not be started."));
+        }
+    }
+
+    void MainWindow::PreviewReconciliation(bool reviewUpdates)
+    {
+        if (m_reconciliationUpdateRunning.load() ||
+            m_buildController->IsBusy())
+        {
+            statusBar()->showMessage(
+                reviewUpdates
+                    ? QStringLiteral("Wait for the current project operation to finish before reviewing updates.")
+                    : QStringLiteral("Wait for the current project operation to finish before starting a read-only preview."),
+                5000);
+            return;
+        }
+        if (m_reconciliationPreviewProcess != nullptr)
+        {
+            statusBar()->showMessage(
+                QStringLiteral("A reconciliation preview is already running."), 5000);
+            return;
+        }
+
+        const QString configuredRoot = m_projectTree->WorkspaceRoot();
+        const QFileInfo workspaceInfo(configuredRoot);
+        if (configuredRoot.isEmpty() || !workspaceInfo.isDir())
+        {
+            ShowErrorMessage(QStringLiteral(
+                "Open a project workspace before reviewing reconciliation."));
+            return;
+        }
+        const QString workspaceRoot = QDir::cleanPath(workspaceInfo.absoluteFilePath());
+
+        QFileDialog dialog(this);
+        ConfigureFilePicker(
+            dialog,
+            QStringLiteral("Select Desired Manifest"),
+            workspaceRoot,
+            QStringLiteral("JSON Manifests (*.json);;All Files (*.*)"));
+        if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty())
+        {
+            return;
+        }
+
+        const QString manifestPath =
+            QFileInfo(dialog.selectedFiles().front()).absoluteFilePath();
+        if (!QFileInfo(manifestPath).isFile())
+        {
+            ShowErrorMessage(QStringLiteral("Select an existing manifest file."));
+            return;
+        }
+
+        QStringList scopeExclusions;
+        if (!reviewUpdates)
+        {
+            bool scopeInputAccepted = false;
+            const QString scopeText = QInputDialog::getMultiLineText(
+                this,
+                QStringLiteral("Read-only Reconciliation Preview"),
+                QStringLiteral(
+                    "Optional exact workspace-relative paths to exclude, one per line.\n"
+                    "Leave blank for a full scan. Descendants under exclusions remain unknown; "
+                    "a configured path that is not found makes the scan incomplete.\n\n"
+                    "Example:\n.vs\nout\nbin"),
+                QString{},
+                &scopeInputAccepted);
+            if (!scopeInputAccepted)
+            {
+                return;
+            }
+
+            const QStringList scopeLines = scopeText.split(QChar('\n'));
+            for (QString scopePath : scopeLines)
+            {
+                if (scopePath.endsWith(QChar('\r')))
+                {
+                    scopePath.chop(1);
+                }
+                if (!scopePath.trimmed().isEmpty())
+                {
+                    scopeExclusions.append(scopePath);
+                }
+            }
+        }
+
+        const auto resolvedCli = BootstrapForge::Client::Build::ResolveBundledCliExecutable(
+            QCoreApplication::applicationDirPath());
+        if (!resolvedCli)
+        {
+            ShowErrorMessage(QStringLiteral(
+                "The read-only BootstrapForge CLI preview is unavailable in the matching bin configuration beside the desktop package."));
+            return;
+        }
+        const QString program = *resolvedCli;
+
+        auto* process = new QProcess(this);
+        m_reconciliationPreviewProcess = process;
+        m_lastReconciliationWorkspaceRoot.clear();
+        m_lastReconciliationManifestPath.clear();
+        m_lastReconciliationUpdateIdentity = {};
+        UpdateReconciliationActionAvailability();
+        statusBar()->showMessage(reviewUpdates
+            ? QStringLiteral("Reading the manifest and workspace for a read-only update review...")
+            : QStringLiteral("Reading the manifest and workspace for a read-only reconciliation preview..."));
+
+        connect(process, &QProcess::errorOccurred, this,
+            [this, process](QProcess::ProcessError error)
+            {
+                if (error != QProcess::FailedToStart ||
+                    m_reconciliationPreviewProcess != process)
+                {
+                    return;
+                }
+
+                const QString errorMessage = process->errorString();
+                m_reconciliationPreviewProcess = nullptr;
+                UpdateReconciliationActionAvailability();
+                process->deleteLater();
+                ShowErrorMessage(QStringLiteral(
+                    "The read-only reconciliation preview could not start:\n%1")
+                    .arg(errorMessage));
+            });
+
+        connect(process, &QProcess::finished, this,
+            [this, process, workspaceRoot, manifestPath, reviewUpdates, scopeExclusions](
+                int exitCode, QProcess::ExitStatus exitStatus)
+            {
+                if (m_reconciliationPreviewProcess != process)
+                {
+                    process->deleteLater();
+                    return;
+                }
+
+                const QByteArray standardOutput = process->readAllStandardOutput();
+                const QByteArray standardError = process->readAllStandardError();
+                m_reconciliationPreviewProcess = nullptr;
+                process->deleteLater();
+
+                QJsonParseError parseError;
+                const QJsonDocument document =
+                    QJsonDocument::fromJson(standardOutput, &parseError);
+                const bool validJson =
+                    parseError.error == QJsonParseError::NoError &&
+                    document.isObject();
+                bool updateReviewReady = false;
+                m_lastReconciliationWorkspaceRoot.clear();
+                m_lastReconciliationManifestPath.clear();
+                m_lastReconciliationUpdateIdentity = {};
+
+                if (validJson && exitStatus == QProcess::NormalExit && exitCode == 0)
+                {
+                    const QJsonObject resultObject = document.object();
+                    const QJsonObject reconciliation =
+                        resultObject.value(QStringLiteral("reconciliationPreview")).toObject();
+                    const QJsonObject reviewOutput =
+                        reconciliation.value(QStringLiteral("output")).toObject();
+                    const QJsonObject updateReview =
+                        reconciliation.value(QStringLiteral("updateBatchReview")).toObject();
+                    const QJsonArray targets =
+                        updateReview.value(QStringLiteral("orderedTargets")).toArray();
+                    const int changedTargets =
+                        updateReview.value(QStringLiteral("changedTargetCount")).toInt(-1);
+                    const QString manifestHash =
+                        updateReview.value(QStringLiteral("rawManifestBlake3")).toString();
+                    const QString reconciliationHash =
+                        updateReview.value(QStringLiteral("c2SemanticFingerprint")).toString();
+                    const QString updateBatchHash =
+                        updateReview.value(QStringLiteral("d1BatchBlake3")).toString();
+
+                    updateReviewReady =
+                        resultObject.value(QStringLiteral("status")).toString() ==
+                            QStringLiteral("success") &&
+                        reconciliation.value(QStringLiteral("reviewedPreview")).toObject()
+                            .value(QStringLiteral("status")).toString() ==
+                            QStringLiteral("ready") &&
+                        reconciliation.value(QStringLiteral("liveRevalidation")).toObject()
+                            .value(QStringLiteral("status")).toString() ==
+                            QStringLiteral("match") &&
+                        reviewOutput.value(QStringLiteral("status")).toString() ==
+                            QStringLiteral("complete") &&
+                        !reviewOutput.value(QStringLiteral("truncated")).toBool(true) &&
+                        updateReview.value(QStringLiteral("status")).toString() ==
+                            QStringLiteral("ready") &&
+                        updateReview.value(QStringLiteral("reviewable")).toBool(false) &&
+                        changedTargets > 0 &&
+                        updateReview.value(QStringLiteral("orderedTargetsReturned")).toInt(-1) ==
+                            changedTargets &&
+                        updateReview.value(QStringLiteral("orderedTargetsOmitted")).toInt(-1) == 0 &&
+                        targets.size() == changedTargets &&
+                        IsBLAKE3Hex(manifestHash) &&
+                        IsBLAKE3Hex(reconciliationHash) &&
+                        IsBLAKE3Hex(updateBatchHash);
+
+                    if (updateReviewReady)
+                    {
+                        m_lastReconciliationWorkspaceRoot = workspaceRoot;
+                        m_lastReconciliationManifestPath = manifestPath;
+                        m_lastReconciliationUpdateIdentity = {
+                            {QStringLiteral("manifestBlake3"), manifestHash},
+                            {QStringLiteral("reconciliationBlake3"), reconciliationHash},
+                            {QStringLiteral("updateBatchBlake3"), updateBatchHash}
+                        };
+                    }
+                }
+
+                UpdateReconciliationActionAvailability();
+                const QString previewText = validJson
+                    ? QString::fromUtf8(document.toJson(QJsonDocument::Indented))
+                    : QString::fromUtf8(standardOutput);
+
+                const QString scopeDescription = scopeExclusions.isEmpty()
+                    ? QStringLiteral("Full workspace")
+                    : scopeExclusions.join(QStringLiteral(", "));
+                const QString reportTitle = reviewUpdates
+                    ? QStringLiteral("RECONCILIATION UPDATE REVIEW")
+                    : QStringLiteral("RECONCILIATION PREVIEW");
+                QString report = QStringLiteral("[%1 — READ ONLY]\n")
+                    .arg(reportTitle);
+                report += QStringLiteral("Workspace: %1\n")
+                    .arg(QDir::toNativeSeparators(workspaceRoot));
+                report += QStringLiteral("Manifest: %1\n")
+                    .arg(QDir::toNativeSeparators(manifestPath));
+                report += QStringLiteral("Scan scope: %1\n")
+                    .arg(scopeDescription);
+                report += QStringLiteral("CLI exit code: %1\n")
+                    .arg(exitCode);
+                report += QStringLiteral("Process status: %1\n\n")
+                    .arg(exitStatus == QProcess::NormalExit
+                        ? QStringLiteral("normal") : QStringLiteral("crashed"));
+                report += previewText.isEmpty()
+                    ? QStringLiteral("(The CLI returned no JSON output.)")
+                    : previewText;
+
+                if (!standardError.trimmed().isEmpty())
+                {
+                    report += QStringLiteral("\n\nCLI diagnostics:\n%1")
+                        .arg(QString::fromUtf8(standardError).trimmed());
+                }
+
+                m_outputEditor->appendPlainText(report);
+                m_outputDock->show();
+                m_outputDock->raise();
+
+                const bool previewSucceeded =
+                    validJson && exitStatus == QProcess::NormalExit && exitCode == 0;
+                const QString statusMessage = reviewUpdates
+                    ? updateReviewReady && m_reconciliationApplyAction->isEnabled()
+                        ? QStringLiteral("Complete update review ready. No files changed; Apply Reviewed Reconciliation Updates is enabled.")
+                        : updateReviewReady
+                            ? QStringLiteral("Complete update review ready; apply is unavailable until the current project and editor state are clear.")
+                            : previewSucceeded
+                                ? QStringLiteral("Read-only update preview completed; no workspace files were changed.")
+                                : QStringLiteral("Read-only update preview finished with a non-success result; see Output.")
+                    : previewSucceeded
+                        ? QStringLiteral("Read-only reconciliation preview completed; no workspace files were changed.")
+                        : QStringLiteral("Read-only reconciliation preview finished with a non-success result; see Output.");
+                statusBar()->showMessage(statusMessage, 8000);
+            });
+
+        process->setProgram(program);
+        QStringList arguments{
+            QStringLiteral("reconcile-preview"),
+            QStringLiteral("--workspace"),
+            workspaceRoot,
+            QStringLiteral("--manifest-file"),
+            manifestPath
+        };
+        if (reviewUpdates)
+        {
+            arguments.append(QStringLiteral("--review-updates"));
+        }
+        for (const QString& scopePath : scopeExclusions)
+        {
+            arguments.append(QStringLiteral("--exclude-scope"));
+            arguments.append(scopePath);
+        }
+        arguments.append(QStringLiteral("--json"));
+        process->setArguments(arguments);
+        process->setWorkingDirectory(workspaceRoot);
+        process->start();
+    }
+
     void MainWindow::OpenProjectWorkspace(
         const QString& path)
     {
+        if (m_reconciliationUpdateRunning.load())
+        {
+            ShowInformationMessage(QStringLiteral(
+                "Wait for the reconciliation update to finish before switching projects."));
+            return;
+        }
         if (m_buildController->IsBusy())
         {
             ShowInformationMessage(
@@ -3542,21 +4365,11 @@ Before returning the command, check that braces and parentheses are balanced, ev
         }
         UpdateEditorProperties();
         SetProjectWorkspacePanelsVisible(true);
+        m_lastReconciliationWorkspaceRoot.clear();
+        m_lastReconciliationManifestPath.clear();
+        m_lastReconciliationUpdateIdentity = {};
         m_buildController->SetProjectRoot(projectPath);
-        m_buildAction->setEnabled(true);
-        m_runAction->setEnabled(true);
-        m_configureAction->setEnabled(true);
-        m_copyDirectoryTreeAction->setEnabled(true);
-        m_exportDirectoryTreeAction->setEnabled(true);
-        m_testAction->setEnabled(true);
-        m_gitStatusAction->setEnabled(true);
-        m_createBranchAction->setEnabled(true);
-        m_switchBranchAction->setEnabled(true);
-        m_stashChangesAction->setEnabled(true);
-        m_commitChangesAction->setEnabled(true);
-        m_applyStashAction->setEnabled(true);
-        m_popStashAction->setEnabled(true);
-        UpdateGitActionAvailability();
+        UpdateProjectActionAvailability();
         m_buildController->RefreshTests();
         setWindowTitle(QStringLiteral("%1 — BootstrapForge")
             .arg(projectName));

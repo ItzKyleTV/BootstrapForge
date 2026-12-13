@@ -4,6 +4,8 @@
 #include <array>
 #include <filesystem>
 #include <string>
+#include <string_view>
+#include <system_error>
 
 #ifndef BOOTSTRAPFORGE_CONFIGURATION
 #define BOOTSTRAPFORGE_CONFIGURATION L"Release"
@@ -29,6 +31,41 @@ namespace
         return true;
     }
 
+    // Diagnostic-only child: fixed argument, explicit application path,
+    // bounded wait, no installer, no shell dispatch, no inherited handles.
+    int RunStartupSmoke(const std::filesystem::path& applicationPath,
+        const std::filesystem::path& applicationDirectory)
+    {
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(applicationPath, error) || error)
+            return 2;
+        if (!HasMicrosoftRuntime())
+            return 3;
+
+        std::wstring command = L"\"" + applicationPath.wstring() + L"\" --startup-smoke";
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        if (!CreateProcessW(applicationPath.c_str(), command.data(), nullptr, nullptr,
+            FALSE, 0, nullptr, applicationDirectory.c_str(), &startup, &process))
+            return 4;
+        CloseHandle(process.hThread);
+        const DWORD wait = WaitForSingleObject(process.hProcess, 20000);
+        DWORD exitCode = 0;
+        int result = 0;
+        if (wait != WAIT_OBJECT_0)
+        {
+            // Only this launcher-owned smoke child, never an existing GUI.
+            TerminateProcess(process.hProcess, 7);
+            WaitForSingleObject(process.hProcess, 2000);
+            result = 5;
+        }
+        else if (!GetExitCodeProcess(process.hProcess, &exitCode) || exitCode != 0)
+            result = 6;
+        CloseHandle(process.hProcess);
+        return result;
+    }
+
     int ShowLaunchError(const std::wstring& message)
     {
         MessageBoxW(
@@ -43,9 +80,10 @@ namespace
 int WINAPI wWinMain(
     HINSTANCE,
     HINSTANCE,
-    PWSTR,
+    PWSTR arguments,
     int)
 {
+    const bool smoke = arguments && std::wstring_view(arguments) == L"--startup-smoke";
     std::array<wchar_t, 32768> modulePathBuffer{};
     const DWORD modulePathLength = GetModuleFileNameW(
         nullptr,
@@ -54,7 +92,7 @@ int WINAPI wWinMain(
 
     if (modulePathLength == 0 || modulePathLength >= modulePathBuffer.size())
     {
-        return ShowLaunchError(
+        return smoke ? 2 : ShowLaunchError(
             L"BootstrapForge could not determine its installation folder.");
     }
 
@@ -62,10 +100,13 @@ int WINAPI wWinMain(
         std::wstring(modulePathBuffer.data(), modulePathLength));
     const std::filesystem::path applicationDirectory =
         launcherPath.parent_path() /
-        L"bin" /
+        L"client-package" /
         BOOTSTRAPFORGE_CONFIGURATION;
     const std::filesystem::path applicationPath =
         applicationDirectory / L"BootstrapForge.Client.exe";
+
+    if (smoke)
+        return RunStartupSmoke(applicationPath, applicationDirectory);
 
     if (!HasMicrosoftRuntime())
     {
@@ -108,7 +149,7 @@ int WINAPI wWinMain(
             L"The BootstrapForge application package is missing.\n\n"
             L"Expected to find:\n" + applicationPath.wstring() +
             L"\n\nBuild the BootstrapForge.Client and BootstrapForge.Launcher targets "
-            L"or restore the complete bin\\Release folder.");
+            L"or restore the complete client-package\\Release folder.");
     }
 
     const auto result = ShellExecuteW(

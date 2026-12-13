@@ -1,0 +1,54 @@
+BootstrapForge Q17 portable handoff — clean build and run
+
+Quick Debug build and full test suite
+1. Extract the source archive into a new folder, or use the Source folder from the combined handoff.
+2. Open Windows PowerShell 5.1.
+3. Run this from the extracted source folder:
+
+$qt = 'C:\Qt\6.11.2\msvc2022_64' # Change to your Qt 6.11+ MSVC x64 installation.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-And-Test.ps1 -QtRoot $qt -Parallelism 8
+
+The helper configures Visual Studio 2022 x64/v143, builds Debug, and runs the complete registered CTest suite. It creates a uniquely named build directory outside the source tree under your local application data. To choose a destination explicitly, add -BuildRoot 'C:\BFBuild\Debug'. An explicit path must be new or empty; the helper refuses to reuse or delete a non-empty or configured directory. It preserves paths with spaces and reports the exact failing step and exit code.
+
+Prerequisites
+- Windows x64.
+- Visual Studio 2022 with Desktop development with C++, MSVC v143 x64 build tools, and a Windows 10/11 SDK.
+- CMake 3.28 or newer. The helper checks PATH and the Visual Studio bundled CMake/CTest.
+- Qt 6.11 or newer for MSVC 2022 x64 (msvc2022_64), including Core, Gui, and Widgets.
+- Internet access on first configure for CMake FetchContent dependencies.
+
+The package is a clean source snapshot derived from the reviewed Q5 candidate. It includes the space-containing CMake codemodel path fix and helper regression coverage. It excludes generated CMake/Visual Studio state and the machine-specific CMakeUserPresets.json. Do not copy an old .sln, ZERO_CHECK.vcxproj, CMakeCache.txt, or configured build tree to another machine; those generated files can retain absolute paths from the previous location.
+
+Run All Tests in the desktop client
+1. Start Preview\BootstrapForge.exe.
+2. Choose File > Open Project and select the extracted Source folder.
+3. Open the Test toolbar drop-down and choose Run All Tests.
+4. Select the maximum parallelism (1–256).
+
+CTest owns scheduling, including RUN_SERIAL and RESOURCE_LOCK constraints. The desktop test flow builds the selected configuration before running CTest. It generates .bootstrapforge\build inside the opened source folder; use the standalone helper above to keep build output outside the portable source.
+
+Manual configure/build/test (optional)
+Open an x64 Native Tools / Developer PowerShell for Visual Studio 2022. Set $source to the extracted source folder, $build to a new short external path such as C:\BFBuild\Manual-Debug, and $qt to the installed Qt root. Do not use a non-empty build path.
+
+$source = (Resolve-Path '.').Path
+$build = 'C:\BFBuild\Manual-Debug'
+$qt = 'C:\Qt\6.11.2\msvc2022_64'
+$configureArgs = @(
+  '-S', $source,
+  '-B', $build,
+  '-G', 'Visual Studio 17 2022',
+  '-A', 'x64',
+  '-T', 'v143',
+  "-DCMAKE_PREFIX_PATH=$qt",
+  "-DQt6_DIR=$qt\lib\cmake\Qt6"
+)
+& cmake @configureArgs
+if ($LASTEXITCODE -ne 0) { throw "Configure failed: $LASTEXITCODE" }
+& cmake --build $build --config Debug --parallel 8
+if ($LASTEXITCODE -ne 0) { throw "Build failed: $LASTEXITCODE" }
+& ctest --test-dir $build --build-config Debug --parallel 8 --output-on-failure
+if ($LASTEXITCODE -ne 0) { throw "CTest failed: $LASTEXITCODE" }
+
+Runtime notes
+The local-use Release preview does not include vc_redist.x64.exe. Install the Microsoft Visual C++ 2015–2022 x64 Redistributable if the machine lacks the required runtime. The preview is not a signed installer or a redistribution-cleared release; third-party notices/licensing and clean-machine qualification remain to be completed before broad redistribution.
+

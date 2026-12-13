@@ -65,6 +65,12 @@ add_subdirectory(Capabilities)
 add_subdirectory(Runtime)
 
 #
+# Command-line client
+#
+
+add_subdirectory(CLI)
+
+#
 # Tests
 #
 
@@ -76,3 +82,12 @@ add_subdirectory(Tests)
 #
 
 add_subdirectory(Client)
+
+# ABA-01b: explicit per-target dependency capture; no default flag changes.
+set(BOOTSTRAPFORGE_DEPENDENCY_CAPTURE_TARGETS "" CACHE STRING "Semicolon-separated ordinary MSVC targets to observe")
+if(BOOTSTRAPFORGE_DEPENDENCY_CAPTURE_TARGETS)
+    include(cmake/CompilerDependencyCapture.cmake)
+    foreach(capture_target IN LISTS BOOTSTRAPFORGE_DEPENDENCY_CAPTURE_TARGETS)
+        bootstrapforge_capture_dependencies("${capture_target}")
+    endforeach()
+endif()

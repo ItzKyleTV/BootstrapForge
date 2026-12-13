@@ -4,6 +4,7 @@
 #include <BootstrapForge/Architecture/Parsing/GenerateCommandParser.hpp>
 #include <BootstrapForge/Application/Generation/GenerationPlan.hpp>
 #include <BootstrapForge/Application/Generation/GenerationPlanner.hpp>
+#include <BootstrapForge/Infrastructure/Cryptography/Hashing/Blake3Hasher.hpp>
 #include <BootstrapForge/Infrastructure/Generation/GenerationExecutor.hpp>
 #include <BootstrapForge/Tests/TestSupport.hpp>
 
@@ -15,9 +16,17 @@
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#endif
 
 namespace
 {
@@ -104,6 +113,13 @@ namespace
         return std::string(
             std::istreambuf_iterator<char>(input),
             std::istreambuf_iterator<char>());
+    }
+
+    std::string RawFingerprint(std::string_view content)
+    {
+        const Infrastructure::Cryptography::Hashing::Blake3Hasher hasher;
+        return hasher.Compute(std::as_bytes(std::span(
+            content.data(), content.size()))).ToHex();
     }
 
     void WriteAll(
@@ -231,6 +247,44 @@ int answer() {
         }
     }
 
+    void TestGuardedNestedEditPaths()
+    {
+        using namespace Application::Generation;
+        const std::string hash(64, 'a');
+        const std::string guard = " expect blake3 = \"" + hash + "\"";
+        const std::string edit = " { replace = \"\"\"old\"\"\" with = \"\"\"new\"\"\" } ";
+        const auto command = [&](const std::string& path, bool guarded = true) {
+            return "edit file(\"" + path + "\")" + (guarded ? guard : "") + edit;
+        };
+        GenerationPlan plan;
+        std::string error;
+        BootstrapForge::Tests::Require(BuildPlan(
+            "generate { " + command("CLI/src/A.cpp") + command("Tests/src/B.cpp") + "}",
+            plan, error) && plan.Entries().size() == 2 &&
+            plan.Entries()[0].Kind == GenerationEntryKind::EditFile &&
+            plan.Entries()[0].RelativePath.generic_string() == "CLI/src/A.cpp" &&
+            plan.Entries()[0].ExpectedSourceFingerprint == hash &&
+            plan.Entries()[1].RelativePath.generic_string() == "Tests/src/B.cpp",
+            "guarded root-relative nested edits must emit only existing-file operations");
+        for (const std::string path : {"../outside.cpp", "src/../outside.cpp", "/src/A.cpp",
+            "src//A.cpp", "src/./A.cpp", "src/A.cpp/", "C:/A.cpp", "src/CON.cpp",
+            "src/COM0.cpp", "src/A.cpp:stream", "src/ A.cpp", "src/A.cpp.",
+            ".git/config", ".bootstrapforge/journals/A.cpp", "src/record.bfjournal",
+            "src/.bf-journal-stage-1-2.tmp"})
+            BootstrapForge::Tests::Require(!BuildPlan("generate { " + command(path) + "}",
+                plan, error), "unsafe guarded nested path rejected: " + path);
+        for (const auto& source : {
+            "generate { " + command("src/A.cpp", false) + "}",
+            std::string("generate { file(\"src/A.cpp\") {} }"),
+            std::string("generate { remove file(\"src/A.cpp\") }"),
+            "generate { folder(src) { " + command("nested/A.cpp") + "} }",
+            "generate { " + command("src/A.cpp") + command("SRC/a.cpp") + "}",
+            "generate { file(src) {} " + command("src/A.cpp") + "}",
+            "generate { " + command("src/A.cpp") + "file(src) {} }"})
+            BootstrapForge::Tests::Require(!BuildPlan(source, plan, error),
+                "nested path privilege must not bypass existing operation or conflict rules");
+    }
+
     void TestDeterministicPlan()
     {
         Application::Generation::GenerationPlan first;
@@ -265,6 +319,14 @@ int answer() {
             plan.Entries().size() == 1 &&
                 plan.Entries().front().RelativePath.generic_string() == "My Branch",
             "unquoted name characters and spacing should be preserved");
+
+        Application::Generation::GenerationPlan keywordNames;
+        BootstrapForge::Tests::Require(
+            BuildPlan("generate { branch(edit) { folder(with) { file(content) } } }",
+                keywordNames, error) &&
+                keywordNames.Entries().back().RelativePath.generic_string() ==
+                    "edit/with/content",
+            "new edit keywords should remain valid names in existing declarations");
     }
 
     void TestUnderscoresAndMarkdownEscapeDiagnostic()
@@ -756,6 +818,862 @@ int answer() {
                 "missing-target preflight must not create context directories or other paths");
         }
     }
+    void TestTargetedEditOperationCompositionAndApproval()
+    {
+        TemporaryDirectory workspace;
+        const auto target = workspace.Path() / "Main.cpp";
+        WriteAll(target, "alpha end");
+        const std::string source = R"bf(generate {
+  edit file(Main.cpp) {
+    replace = """alpha""" with = """beta"""
+    insert before = """beta""" content = """<"""
+    insert after = """beta""" content = """>"""
+    remove text = """<beta>"""
+  }
+})bf";
+        Application::Generation::GenerationPlan plan;
+        std::string error;
+        BootstrapForge::Tests::Require(
+            BuildPlan(source, plan, error),
+            "all four edit forms should parse and plan: " + error);
+        BootstrapForge::Tests::Require(plan.Entries().size() == 1 &&
+            plan.Entries().front().Kind ==
+                Application::Generation::GenerationEntryKind::EditFile &&
+            plan.Entries().front().Edits.size() == 4,
+            "an edit block should remain one logical edit_file operation");
+
+        Infrastructure::Generation::GenerationExecutor executor;
+        const auto preview = executor.Preview(plan, workspace.Path());
+        BootstrapForge::Tests::Require(preview.Entries.size() == 1 &&
+            preview.Entries.front().Action ==
+                Infrastructure::Generation::GenerationPreviewAction::EditFileAction &&
+            preview.Entries.front().ProposedContent ==
+                std::optional<std::string>(" end"),
+            "declarations should apply sequentially to an in-memory candidate");
+        BootstrapForge::Tests::Require(
+            preview.Entries.front().EditMatches.size() == 4 &&
+                preview.Entries.front().EditMatches[0].MatchedByteOffsets ==
+                    std::vector<std::size_t>{0} &&
+                preview.Entries.front().EditMatches[2].MatchedByteOffsets ==
+                    std::vector<std::size_t>{1} &&
+                preview.Entries.front().EditMatches[3].MatchedByteOffsets ==
+                    std::vector<std::size_t>{0},
+            "preview should report byte offsets against each preceding candidate");
+        BootstrapForge::Tests::Require(ReadAll(target) == "alpha end",
+            "preview should leave the source file unchanged");
+
+        bool replacementApproved = false;
+        const auto applied = executor.Execute(
+            plan,
+            workspace.Path(),
+            [&replacementApproved](const auto&, const std::string& original,
+                const std::string& proposed)
+            {
+                replacementApproved = original == "alpha end" && proposed == " end";
+                return Infrastructure::Generation::CollisionDecision::Replace;
+            },
+            [](const auto&, const std::string&)
+            {
+                return Infrastructure::Generation::FailureDecision::Stop;
+            },
+            {},
+            &preview);
+        BootstrapForge::Tests::Require(replacementApproved && !applied.Stopped &&
+            ReadAll(target) == " end",
+            "explicit replacement approval should apply the complete candidate");
+    }
+
+    void TestTargetedEditRejectionsAndRollback()
+    {
+        const auto runPreview = [](std::string_view initial,
+            std::string_view declaration, std::string_view code)
+        {
+            TemporaryDirectory workspace;
+            if (!initial.empty())
+            {
+                WriteAll(workspace.Path() / "Target.cpp", std::string(initial));
+            }
+            const std::string source = "generate { edit file(Target.cpp) { " +
+                std::string(declaration) + " } }";
+            Application::Generation::GenerationPlan plan;
+            std::string error;
+            BootstrapForge::Tests::Require(BuildPlan(source, plan, error),
+                "rejection case should produce a syntactic plan: " + error);
+            Infrastructure::Generation::GenerationExecutor executor;
+            const auto preview = executor.Preview(plan, workspace.Path());
+            BootstrapForge::Tests::Require(preview.Entries.size() == 1 &&
+                preview.Entries.front().Action ==
+                    Infrastructure::Generation::GenerationPreviewAction::Conflict &&
+                preview.Entries.front().DiagnosticCode == code,
+                "edit preview should return the expected deterministic rejection code");
+            BootstrapForge::Tests::Require(!preview.Entries.front().ProposedContent,
+                "a failed edit block must not expose a partial candidate");
+            return preview.Entries.front();
+        };
+
+        const auto noMatch = runPreview("original",
+            R"bf(replace = """absent""" with = """new""")bf",
+            "NO_MATCHING_FRAGMENT");
+        BootstrapForge::Tests::Require(noMatch.EditMatches.front().MatchCount == 0,
+            "zero-match diagnostics should retain a zero count");
+
+        const auto ambiguous = runPreview("x x",
+            R"bf(replace = """x""" with = """y""")bf",
+            "AMBIGUOUS_MATCHING_FRAGMENT");
+        BootstrapForge::Tests::Require(ambiguous.EditMatches.front().MatchCount == 2 &&
+            ambiguous.EditMatches.front().MatchedByteOffsets ==
+                std::vector<std::size_t>{0, 2},
+            "ambiguous matches should report actual counts and locations");
+
+        const auto empty = runPreview("anything",
+            R"bf(replace = """""" with = """new""")bf",
+            "EMPTY_SEARCH_FRAGMENT");
+        BootstrapForge::Tests::Require(empty.EditMatches.front().MatchCount == 0,
+            "an empty anchor should be rejected before searching");
+
+        const auto missing = runPreview("",
+            R"bf(remove text = """unused""")bf",
+            "EDIT_TARGET_MISSING");
+        BootstrapForge::Tests::Require(missing.DestinationState ==
+            Infrastructure::Generation::GenerationDestinationState::Missing,
+            "a missing edit target should have an explicit missing state");
+
+        {
+            TemporaryDirectory workspace;
+            const auto target = workspace.Path() / "Target.cpp";
+            WriteAll(target, std::string("a\0b", 3));
+            Application::Generation::GenerationPlan plan;
+            std::string error;
+            BootstrapForge::Tests::Require(BuildPlan(
+                R"bf(generate { edit file(Target.cpp) { replace = """a""" with = """x""" } })bf",
+                plan, error), "binary rejection plan should parse");
+            Infrastructure::Generation::GenerationExecutor executor;
+            const auto preview = executor.Preview(plan, workspace.Path());
+            BootstrapForge::Tests::Require(preview.Entries.front().DiagnosticCode ==
+                "BINARY_FILE_NOT_SUPPORTED" && ReadAll(target) == std::string("a\0b", 3),
+                "binary target files should be rejected without changing bytes");
+        }
+
+        {
+            TemporaryDirectory workspace;
+            const auto target = workspace.Path() / "Target.cpp";
+            WriteAll(target, std::string("\xff\xfe", 2) + std::string(12, '\0'));
+            Application::Generation::GenerationPlan plan;
+            std::string error;
+            BootstrapForge::Tests::Require(BuildPlan(
+                R"bf(generate { edit file(Target.cpp) { remove text = """x""" } })bf",
+                plan, error), "encoding rejection plan should parse");
+            Infrastructure::Generation::GenerationExecutor executor;
+            const auto preview = executor.Preview(plan, workspace.Path());
+            BootstrapForge::Tests::Require(preview.Entries.front().DiagnosticCode ==
+                "UNSUPPORTED_FILE_ENCODING",
+                "UTF-16 input should be rejected as an unsupported encoding");
+        }
+
+#if defined(_WIN32)
+        {
+            TemporaryDirectory workspace;
+            const auto target = workspace.Path() / "Target.cpp";
+            WriteAll(target, "before");
+            Application::Generation::GenerationPlan plan;
+            std::string error;
+            BootstrapForge::Tests::Require(BuildPlan(
+                R"bf(generate { edit file(Target.cpp) { replace = """before""" with = """after""" } })bf",
+                plan, error), "unreadable-target plan should parse");
+            HANDLE lock = CreateFileW(target.c_str(), GENERIC_WRITE, 0, nullptr,
+                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            BootstrapForge::Tests::Require(lock != INVALID_HANDLE_VALUE,
+                "test should acquire an exclusive handle to simulate an unreadable file");
+            Infrastructure::Generation::GenerationExecutor executor;
+            const auto preview = executor.Preview(plan, workspace.Path());
+            const bool rejectedUnreadable = preview.Entries.size() == 1 &&
+                preview.Entries.front().Action ==
+                    Infrastructure::Generation::GenerationPreviewAction::Conflict &&
+                preview.Entries.front().DiagnosticCode == "EDIT_TARGET_UNREADABLE" &&
+                preview.Entries.front().DestinationState ==
+                    Infrastructure::Generation::GenerationDestinationState::Unreadable;
+            CloseHandle(lock);
+            BootstrapForge::Tests::Require(rejectedUnreadable &&
+                ReadAll(target) == "before",
+                "an unreadable edit target should be rejected without changing bytes");
+        }
+#endif
+
+        {
+            Architecture::Grammar::Grammar grammar;
+            Architecture::Diagnostics::DiagnosticEngine diagnostics;
+            Architecture::Parsing::GenerateCommandParser parser(
+                grammar, diagnostics,
+                R"bf(generate { edit file(A.cpp) { replace = """x""" } })bf");
+            const auto command = parser.Parse();
+            BootstrapForge::Tests::Require(!command &&
+                diagnostics.Diagnostics().Diagnostics().front().Code() ==
+                    "INVALID_EDIT_DECLARATION",
+                "incomplete editing grammar should have a structured parser diagnostic");
+        }
+
+        {
+            Architecture::Grammar::Grammar grammar;
+            Architecture::Diagnostics::DiagnosticEngine diagnostics;
+            Architecture::Parsing::GenerateCommandParser parser(
+                grammar, diagnostics,
+                R"bf(generate { file(A.cpp) edit file(A.cpp) { remove text = """x""" } })bf");
+            const auto command = parser.Parse();
+            Application::Generation::GenerationPlanner planner;
+            const auto plan = command ? planner.Build(*command, diagnostics) : std::nullopt;
+            BootstrapForge::Tests::Require(!plan &&
+                diagnostics.Diagnostics().Diagnostics().back().Code() ==
+                    "CONFLICTING_DESTINATION_OPERATIONS" &&
+                diagnostics.Diagnostics().Diagnostics().back().Path() ==
+                    std::optional<std::string>("A.cpp"),
+                "separate operations targeting the same destination should be rejected");
+        }
+
+        {
+            TemporaryDirectory workspace;
+            WriteAll(workspace.Path() / "Target.cpp", "keep me");
+            const std::string source = R"bf(generate {
+  folder(NewFolder) {}
+  edit file(Target.cpp) { replace = """missing""" with = """changed""" }
+})bf";
+            Application::Generation::GenerationPlan plan;
+            std::string error;
+            BootstrapForge::Tests::Require(BuildPlan(source, plan, error),
+                "rollback plan should build: " + error);
+            Infrastructure::Generation::GenerationExecutor executor;
+            const auto preview = executor.Preview(plan, workspace.Path());
+            const auto report = executor.Execute(
+                plan, workspace.Path(), {},
+                [](const auto&, const std::string&)
+                {
+                    return Infrastructure::Generation::FailureDecision::Stop;
+                }, {}, &preview);
+            BootstrapForge::Tests::Require(report.Stopped &&
+                !std::filesystem::exists(workspace.Path() / "NewFolder") &&
+                ReadAll(workspace.Path() / "Target.cpp") == "keep me",
+                "a failed declaration must not publish a candidate or create earlier paths");
+        }
+    }
+
+    void TestTargetedEditBytePreservationAndLineEndings()
+    {
+        TemporaryDirectory workspace;
+        const auto target = workspace.Path() / "Gravity.cpp";
+        const std::string bom = "\xef\xbb\xbf";
+        const std::string original = bom +
+            "// header stays\r\nconstexpr double G = 6.67e-11;\r\n// no final newline";
+        WriteAll(target, original);
+        const std::string oldSnippet = "constexpr double G = 6.67e-11;\r\n";
+        const std::string newSnippet = "constexpr double G = 6.67430e-11;\r\n";
+        const std::string source = "generate { edit file(Gravity.cpp) { replace = \"\"\"" +
+            oldSnippet + "\"\"\" with = \"\"\"" + newSnippet + "\"\"\" } }";
+        Application::Generation::GenerationPlan plan;
+        std::string error;
+        BootstrapForge::Tests::Require(BuildPlan(source, plan, error),
+            "CRLF edit should parse: " + error);
+        Infrastructure::Generation::GenerationExecutor executor;
+        const auto preview = executor.Preview(plan, workspace.Path());
+        BootstrapForge::Tests::Require(preview.Entries.front().Action ==
+            Infrastructure::Generation::GenerationPreviewAction::EditFileAction,
+            "an exact CRLF snippet should match a CRLF destination");
+        const auto applied = executor.Execute(
+            plan, workspace.Path(), [](const auto&, const auto&, const auto&)
+            {
+                return Infrastructure::Generation::CollisionDecision::Replace;
+            }, [](const auto&, const auto&)
+            {
+                return Infrastructure::Generation::FailureDecision::Stop;
+            }, {}, &preview);
+        const std::string expected = bom +
+            "// header stays\r\nconstexpr double G = 6.67430e-11;\r\n// no final newline";
+        BootstrapForge::Tests::Require(!applied.Stopped && ReadAll(target) == expected,
+            "editing should preserve the UTF-8 BOM, CRLF, surrounding bytes, and final-newline state");
+
+        TemporaryDirectory lfWorkspace;
+        const auto lfTarget = lfWorkspace.Path() / "NoFinalNewline.cpp";
+        WriteAll(lfTarget, "before\nvalue = 1;\nafter");
+        Application::Generation::GenerationPlan lfPlan;
+        BootstrapForge::Tests::Require(BuildPlan(
+            R"bf(generate { edit file(NoFinalNewline.cpp) { replace = """value = 1;""" with = """value = 2;""" } })bf",
+            lfPlan, error), "LF plan should parse");
+        const auto lfPreview = executor.Preview(lfPlan, lfWorkspace.Path());
+        const auto lfApplied = executor.Execute(
+            lfPlan, lfWorkspace.Path(), [](const auto&, const auto&, const auto&)
+            {
+                return Infrastructure::Generation::CollisionDecision::Replace;
+            }, [](const auto&, const auto&)
+            {
+                return Infrastructure::Generation::FailureDecision::Stop;
+            }, {}, &lfPreview);
+        BootstrapForge::Tests::Require(!lfApplied.Stopped &&
+            ReadAll(lfTarget) == "before\nvalue = 2;\nafter",
+            "LF files should retain all untouched bytes and no final newline");
+
+        TemporaryDirectory mismatchWorkspace;
+        WriteAll(mismatchWorkspace.Path() / "Target.cpp", "before\r\nanchor\r\nafter");
+        const std::string lfSearch = "\nanchor\n";
+        const std::string mismatchCommand =
+            "generate { edit file(Target.cpp) { replace = \"\"\"" + lfSearch +
+            "\"\"\" with = \"\"\"new\"\"\" } }";
+        Application::Generation::GenerationPlan mismatchPlan;
+        BootstrapForge::Tests::Require(BuildPlan(mismatchCommand, mismatchPlan, error),
+            "line-ending mismatch plan should parse");
+        const auto mismatch = executor.Preview(mismatchPlan, mismatchWorkspace.Path());
+        BootstrapForge::Tests::Require(mismatch.Entries.front().DiagnosticCode ==
+            "NO_MATCHING_FRAGMENT" &&
+            ReadAll(mismatchWorkspace.Path() / "Target.cpp") == "before\r\nanchor\r\nafter",
+            "LF snippets must not silently normalize CRLF destination bytes");
+    }
+
+    void TestTargetedEditStaleOriginalProtection()
+    {
+        const std::string source =
+            R"bf(generate { edit file(Target.cpp) { replace = """before""" with = """after""" } })bf";
+        Application::Generation::GenerationPlan plan;
+        std::string error;
+        BootstrapForge::Tests::Require(BuildPlan(source, plan, error),
+            "stale edit plan should build: " + error);
+        Infrastructure::Generation::GenerationExecutor executor;
+
+        {
+            TemporaryDirectory workspace;
+            const auto target = workspace.Path() / "Target.cpp";
+            WriteAll(target, "before");
+            const auto preview = executor.Preview(plan, workspace.Path());
+            WriteAll(target, "changed before execution");
+            bool approvalRequested = false;
+            const auto report = executor.Execute(
+                plan, workspace.Path(), [&approvalRequested](const auto&, const auto&, const auto&)
+                {
+                    approvalRequested = true;
+                    return Infrastructure::Generation::CollisionDecision::Replace;
+                }, [](const auto&, const auto&)
+                {
+                    return Infrastructure::Generation::FailureDecision::Stop;
+                }, {}, &preview);
+            BootstrapForge::Tests::Require(report.Stopped && !approvalRequested &&
+                report.Steps.front().DiagnosticCode == "STALE_ORIGINAL_CONTENT" &&
+                ReadAll(target) == "changed before execution",
+                "changed original bytes should be rejected before replacement approval");
+        }
+
+        {
+            TemporaryDirectory workspace;
+            const auto target = workspace.Path() / "Target.cpp";
+            WriteAll(target, "before");
+            const auto preview = executor.Preview(plan, workspace.Path());
+            const auto report = executor.Execute(
+                plan, workspace.Path(), [&target](const auto&, const auto&, const auto&)
+                {
+                    WriteAll(target, "changed during approval");
+                    return Infrastructure::Generation::CollisionDecision::Replace;
+                }, [](const auto&, const auto&)
+                {
+                    return Infrastructure::Generation::FailureDecision::Stop;
+                }, {}, &preview);
+            BootstrapForge::Tests::Require(report.Stopped &&
+                report.Steps.front().DiagnosticCode == "STALE_ORIGINAL_CONTENT" &&
+                ReadAll(target) == "changed during approval",
+                "changes after approval should be caught before writing");
+        }
+    }
+
+    void TestReadOnlyEditBatchPreparation()
+    {
+        TemporaryDirectory workspace;
+        const std::string bom("\xef\xbb\xbf", 3);
+        const std::string originalA = bom + "before A\r\nanchor A\r\n";
+        const std::string proposedA = bom + "before A\r\nupdated A\r\n";
+        const std::string originalB = "before B\nanchor B\n";
+        const std::string proposedB = "before B\nupdated B\n";
+        WriteAll(workspace.Path() / "A.hpp", originalA);
+        WriteAll(workspace.Path() / "B.cpp", originalB);
+
+        const std::string command =
+            "generate { edit file(A.hpp) expect blake3 = \"" +
+            RawFingerprint(originalA) +
+            "\" { replace = \"\"\"anchor A\"\"\" with = \"\"\"updated A\"\"\" } "
+            "edit file(B.cpp) { replace = \"\"\"anchor B\"\"\" with = \"\"\"updated B\"\"\" } }";
+        Application::Generation::GenerationPlan plan;
+        std::string error;
+        BootstrapForge::Tests::Require(BuildPlan(command, plan, error),
+            "multi-file edit batch should parse and plan: " + error);
+
+        Infrastructure::Generation::GenerationExecutor executor;
+        const auto preview = executor.Preview(plan, workspace.Path());
+        BootstrapForge::Tests::Require(preview.WorkspaceValid &&
+            !preview.HasConflicts() && preview.Entries.size() == 2,
+            "multi-file edit fixture should produce a valid conflict-free preview");
+
+        const std::size_t retainedBytes = originalA.size() + proposedA.size() +
+            originalB.size() + proposedB.size();
+        const auto preparation = executor.PrepareEditBatch(
+            plan, preview, retainedBytes);
+        BootstrapForge::Tests::Require(preparation.Ready && !preparation.Failure &&
+            preparation.Files.size() == 2 &&
+            preparation.RetainedSnapshotBytes == retainedBytes &&
+            preparation.SnapshotByteLimit == retainedBytes,
+            "preparation should return a ready ordered batch within its exact retained-byte budget");
+        BootstrapForge::Tests::Require(
+            preparation.Files[0].RelativePath == plan.Entries()[0].RelativePath &&
+            preparation.Files[0].OriginalContent == originalA &&
+            preparation.Files[0].ProposedContent == proposedA &&
+            preparation.Files[0].OriginalBlake3 == RawFingerprint(originalA) &&
+            preparation.Files[0].ProposedBlake3 == RawFingerprint(proposedA) &&
+            preparation.Files[1].RelativePath == plan.Entries()[1].RelativePath &&
+            preparation.Files[1].OriginalContent == originalB &&
+            preparation.Files[1].ProposedContent == proposedB &&
+            preparation.Files[1].OriginalBlake3 == RawFingerprint(originalB) &&
+            preparation.Files[1].ProposedBlake3 == RawFingerprint(proposedB),
+            "snapshots and fingerprints should preserve raw BOM, LF, and CRLF bytes in plan order");
+
+        const auto repeated = executor.PrepareEditBatch(plan, preview, retainedBytes);
+        BootstrapForge::Tests::Require(repeated.Ready &&
+            repeated.Files.size() == preparation.Files.size() &&
+            repeated.Files[0].RelativePath == preparation.Files[0].RelativePath &&
+            repeated.Files[0].OriginalBlake3 == preparation.Files[0].OriginalBlake3 &&
+            repeated.Files[1].RelativePath == preparation.Files[1].RelativePath &&
+            repeated.Files[1].ProposedBlake3 == preparation.Files[1].ProposedBlake3,
+            "repeated preparation from the same plan and preview should be deterministic");
+
+        const auto limited = executor.PrepareEditBatch(
+            plan, preview, retainedBytes - 1);
+        BootstrapForge::Tests::Require(!limited.Ready && limited.Failure &&
+            limited.Failure->Code ==
+                Infrastructure::Generation::GenerationEditPreparationErrorCode::SnapshotByteLimitExceeded &&
+            limited.Files.empty() && limited.RetainedSnapshotBytes == 0,
+            "an insufficient snapshot budget should fail before retaining any file bytes");
+
+        auto countMismatch = preview;
+        countMismatch.Entries.pop_back();
+        const auto countFailure = executor.PrepareEditBatch(
+            plan, countMismatch, retainedBytes);
+        BootstrapForge::Tests::Require(!countFailure.Ready && countFailure.Failure &&
+            countFailure.Failure->Code ==
+                Infrastructure::Generation::GenerationEditPreparationErrorCode::EntryCountMismatch,
+            "plan and preview entry count mismatch should fail closed");
+
+        auto pathMismatch = preview;
+        pathMismatch.Entries[0].RelativePath = "other.hpp";
+        const auto pathFailure = executor.PrepareEditBatch(
+            plan, pathMismatch, retainedBytes);
+        BootstrapForge::Tests::Require(!pathFailure.Ready && pathFailure.Failure &&
+            pathFailure.Failure->Code ==
+                Infrastructure::Generation::GenerationEditPreparationErrorCode::EntryPathMismatch,
+            "plan and preview path correspondence should be checked at each ordered index");
+
+        auto actionMismatch = preview;
+        actionMismatch.Entries[0].Action =
+            Infrastructure::Generation::GenerationPreviewAction::ReplaceFileAction;
+        const auto actionFailure = executor.PrepareEditBatch(
+            plan, actionMismatch, retainedBytes);
+        BootstrapForge::Tests::Require(!actionFailure.Ready && actionFailure.Failure &&
+            actionFailure.Failure->Code ==
+                Infrastructure::Generation::GenerationEditPreparationErrorCode::EntryActionMismatch,
+            "a preview action inconsistent with a targeted edit should fail closed");
+
+        auto sourceMismatch = preview;
+        sourceMismatch.Entries[0].ObservedSourceFingerprint = std::string(64, '0');
+        const auto sourceFailure = executor.PrepareEditBatch(
+            plan, sourceMismatch, retainedBytes);
+        BootstrapForge::Tests::Require(!sourceFailure.Ready && sourceFailure.Failure &&
+            sourceFailure.Failure->Code ==
+                Infrastructure::Generation::GenerationEditPreparationErrorCode::SourcePreconditionMismatch,
+            "source precondition observations must agree with the plan and original raw bytes");
+
+        // Same paths, operation kinds and source hash, but different edit content.
+        auto changedEditEntries = plan.Entries();
+        changedEditEntries[0].Edits[0].Content = "different A";
+        Application::Generation::GenerationPlan changedEditPlan(
+            std::move(changedEditEntries));
+        const auto changedEditFailure = executor.PrepareEditBatch(
+            changedEditPlan, preview, retainedBytes);
+        BootstrapForge::Tests::Require(!changedEditFailure.Ready &&
+            changedEditFailure.Failure && changedEditFailure.Files.empty() &&
+            changedEditFailure.Failure->Code ==
+                Infrastructure::Generation::GenerationEditPreparationErrorCode::EditContentMismatch,
+            "a preview from different edit declarations must not prepare a batch");
+
+        auto forgedPreview = preview;
+        forgedPreview.Entries[1].ProposedContent = std::string(proposedB.size(), 'x');
+        const auto forgedFailure = executor.PrepareEditBatch(
+            plan, forgedPreview, retainedBytes);
+        BootstrapForge::Tests::Require(!forgedFailure.Ready &&
+            forgedFailure.Failure && forgedFailure.Files.empty() &&
+            forgedFailure.Failure->Code ==
+                Infrastructure::Generation::GenerationEditPreparationErrorCode::EditContentMismatch,
+            "altered proposed bytes must not prepare a batch");
+
+        // A valid preview can have small final snapshots but a large
+        // intermediate candidate; replay must stop before allocating it.
+        auto expandingEntries = plan.Entries();
+        auto expansion = expandingEntries[0].Edits[0];
+        expansion.Content = std::string(retainedBytes + 1, 'z');
+        auto contraction = expansion;
+        contraction.Search = expansion.Content;
+        contraction.Content = expandingEntries[0].Edits[0].Content;
+        expandingEntries[0].Edits = {expansion, contraction};
+        Application::Generation::GenerationPlan expandingPlan(
+            std::move(expandingEntries));
+        const auto expandingPreview = executor.Preview(
+            expandingPlan, workspace.Path());
+        BootstrapForge::Tests::Require(!expandingPreview.HasConflicts() &&
+            expandingPreview.Entries[0].ProposedContent ==
+                preview.Entries[0].ProposedContent,
+            "intermediate-expansion fixture should produce the same final bytes");
+        const auto expansionFailure = executor.PrepareEditBatch(
+            expandingPlan, expandingPreview, retainedBytes);
+        BootstrapForge::Tests::Require(!expansionFailure.Ready &&
+            expansionFailure.Failure && expansionFailure.Files.empty() &&
+            expansionFailure.Failure->Code ==
+                Infrastructure::Generation::GenerationEditPreparationErrorCode::SnapshotByteLimitExceeded,
+            "replay must bound intermediate edit candidate bytes");
+
+        auto duplicateEntries = plan.Entries();
+        duplicateEntries[1].RelativePath = duplicateEntries[0].RelativePath;
+        Application::Generation::GenerationPlan duplicatePlan(
+            std::move(duplicateEntries));
+        auto duplicatePreview = preview;
+        duplicatePreview.Entries[1].RelativePath =
+            duplicatePreview.Entries[0].RelativePath;
+        const auto duplicateFailure = executor.PrepareEditBatch(
+            duplicatePlan, duplicatePreview, retainedBytes);
+        BootstrapForge::Tests::Require(!duplicateFailure.Ready && duplicateFailure.Failure &&
+            duplicateFailure.Failure->Code ==
+                Infrastructure::Generation::GenerationEditPreparationErrorCode::DuplicateDestination,
+            "case-insensitive normalized duplicate destinations should be rejected");
+
+        auto badPreconditionEntries = plan.Entries();
+        badPreconditionEntries[0].ExpectedSourceFingerprint = std::string(64, '0');
+        Application::Generation::GenerationPlan badPreconditionPlan(
+            std::move(badPreconditionEntries));
+        const auto blockedPreview = executor.Preview(
+            badPreconditionPlan, workspace.Path());
+        const auto blockedFailure = executor.PrepareEditBatch(
+            badPreconditionPlan, blockedPreview, retainedBytes);
+        BootstrapForge::Tests::Require(!blockedFailure.Ready && blockedFailure.Failure &&
+            blockedFailure.Failure->Code ==
+                Infrastructure::Generation::GenerationEditPreparationErrorCode::BlockedPreview,
+            "a source-precondition-mismatched preview must never produce prepared snapshots");
+
+        Application::Generation::GenerationPlan unsupportedPlan;
+        unsupportedPlan.AddEntry({
+            Application::Generation::GenerationEntryKind::File,
+            "New.txt", std::string("new"), {}, {}, {}});
+        const auto unsupportedPreview = executor.Preview(
+            unsupportedPlan, workspace.Path());
+        const auto unsupportedFailure = executor.PrepareEditBatch(
+            unsupportedPlan, unsupportedPreview, retainedBytes);
+        BootstrapForge::Tests::Require(!unsupportedFailure.Ready && unsupportedFailure.Failure &&
+            unsupportedFailure.Failure->Code ==
+                Infrastructure::Generation::GenerationEditPreparationErrorCode::UnsupportedOperation,
+            "file creation must remain outside the edit-only preparation scope");
+
+        BootstrapForge::Tests::Require(
+            ReadAll(workspace.Path() / "A.hpp") == originalA &&
+            ReadAll(workspace.Path() / "B.cpp") == originalB &&
+            !std::filesystem::exists(workspace.Path() / "New.txt"),
+            "preparation success and every tested failure path must leave the workspace unchanged");
+    }
+
+    void TestCoordinatedEditBatchExecution()
+    {
+        const std::string bom("\xef\xbb\xbf", 3);
+        const std::string originalA = bom + "before A\r\nanchor A\r\n";
+        const std::string proposedA = bom + "before A\r\nupdated A\r\n";
+        const std::string originalB = "before B\nanchor B\n";
+        const std::string proposedB = "before B\nupdated B\n";
+        const std::size_t snapshotLimit = originalA.size() + proposedA.size() +
+            originalB.size() + proposedB.size();
+
+        Infrastructure::Generation::GenerationExecutor executor;
+        const auto makeBatch = [&](const std::filesystem::path& root,
+            Application::Generation::GenerationPlan& plan,
+            Infrastructure::Generation::GenerationPreviewReport& preview)
+        {
+            WriteAll(root / "A.hpp", originalA);
+            WriteAll(root / "B.cpp", originalB);
+            const std::string command =
+                "generate { edit file(A.hpp) expect blake3 = \"" +
+                RawFingerprint(originalA) +
+                "\" { replace = \"\"\"anchor A\"\"\" with = \"\"\"updated A\"\"\" } "
+                "edit file(B.cpp) { replace = \"\"\"anchor B\"\"\" with = \"\"\"updated B\"\"\" } }";
+            std::string error;
+            BootstrapForge::Tests::Require(BuildPlan(command, plan, error),
+                "coordinated batch fixture should parse and plan: " + error);
+            preview = executor.Preview(plan, root);
+            BootstrapForge::Tests::Require(preview.WorkspaceValid &&
+                !preview.HasConflicts() && preview.Entries.size() == 2,
+                "coordinated batch fixture should produce a valid preview");
+        };
+
+        {
+            TemporaryDirectory workspace;
+            WriteAll(workspace.Path() / "outside.txt", "untouched");
+            Application::Generation::GenerationPlan plan;
+            Infrastructure::Generation::GenerationPreviewReport preview;
+            makeBatch(workspace.Path(), plan, preview);
+            std::size_t approvedFiles = 0;
+            const auto report = executor.ExecuteEditBatch(
+                plan, preview, workspace.Path(), snapshotLimit,
+                [&](const auto& root, const auto& files)
+                {
+                    return root == std::filesystem::canonical(workspace.Path()) &&
+                        files.size() == 2;
+                },
+                [&](const auto&, const auto&, const auto&)
+                {
+                    ++approvedFiles;
+                    return Infrastructure::Generation::CollisionDecision::Replace;
+                });
+            BootstrapForge::Tests::Require(report.Completed && !report.Stopped &&
+                !report.Partial && report.WorkspaceChanged && approvedFiles == 2 &&
+                report.Steps.size() == 2 &&
+                report.Steps[0].Status == Infrastructure::Generation::GenerationEditBatchStepStatus::Completed &&
+                report.Steps[1].Status == Infrastructure::Generation::GenerationEditBatchStepStatus::Completed &&
+                report.Steps[0].Changed && report.Steps[1].Changed,
+                "explicitly approved two-file batch should complete and report both mutations");
+            BootstrapForge::Tests::Require(
+                ReadAll(workspace.Path() / "A.hpp") == proposedA &&
+                ReadAll(workspace.Path() / "B.cpp") == proposedB &&
+                ReadAll(workspace.Path() / "outside.txt") == "untouched",
+                "successful batch should preserve BOM/LF/CRLF bytes and leave outside paths unchanged");
+        }
+
+        {
+            TemporaryDirectory workspace;
+            Application::Generation::GenerationPlan plan;
+            Infrastructure::Generation::GenerationPreviewReport preview;
+            makeBatch(workspace.Path(), plan, preview);
+            WriteAll(workspace.Path() / "B.cpp", "external source change before approval");
+            bool approvalCalled = false;
+            const auto staleBeforeApproval = executor.ExecuteEditBatch(
+                plan, preview, workspace.Path(), snapshotLimit,
+                [&](const auto&, const auto&) { approvalCalled = true; return true; },
+                [&](const auto&, const auto&, const auto&)
+                {
+                    approvalCalled = true;
+                    return Infrastructure::Generation::CollisionDecision::Replace;
+                });
+            BootstrapForge::Tests::Require(staleBeforeApproval.Stopped &&
+                !staleBeforeApproval.WorkspaceChanged && !approvalCalled &&
+                staleBeforeApproval.Steps[1].Status == Infrastructure::Generation::GenerationEditBatchStepStatus::Failed &&
+                staleBeforeApproval.Steps[1].DiagnosticCode == "STALE_ORIGINAL_CONTENT" &&
+                ReadAll(workspace.Path() / "A.hpp") == originalA,
+                "a source stale before execution must fail before prompting or writing any batch file");
+        }
+
+        {
+            TemporaryDirectory workspace;
+            Application::Generation::GenerationPlan plan;
+            Infrastructure::Generation::GenerationPreviewReport preview;
+            makeBatch(workspace.Path(), plan, preview);
+            std::size_t approvalCount = 0;
+            const auto report = executor.ExecuteEditBatch(
+                plan, preview, workspace.Path(), snapshotLimit,
+                [](const auto&, const auto&) { return true; },
+                [&](const auto&, const auto&, const auto&)
+                {
+                    return ++approvalCount == 1
+                        ? Infrastructure::Generation::CollisionDecision::Replace
+                        : Infrastructure::Generation::CollisionDecision::Stop;
+                });
+            BootstrapForge::Tests::Require(report.Stopped && !report.Completed &&
+                !report.WorkspaceChanged && !report.Partial && approvalCount == 2 &&
+                report.Steps[0].Status == Infrastructure::Generation::GenerationEditBatchStepStatus::NotExecuted &&
+                report.Steps[1].Status == Infrastructure::Generation::GenerationEditBatchStepStatus::NotExecuted &&
+                report.Steps[1].DiagnosticCode == "APPROVAL_DENIED" &&
+                ReadAll(workspace.Path() / "A.hpp") == originalA &&
+                ReadAll(workspace.Path() / "B.cpp") == originalB,
+                "refusing the second file approval must stop the batch before every write");
+        }
+
+        {
+            TemporaryDirectory workspace;
+            Application::Generation::GenerationPlan plan;
+            Infrastructure::Generation::GenerationPreviewReport preview;
+            makeBatch(workspace.Path(), plan, preview);
+            const auto missingApproval = executor.ExecuteEditBatch(
+                plan, preview, workspace.Path(), snapshotLimit, {}, {});
+            BootstrapForge::Tests::Require(missingApproval.Stopped &&
+                missingApproval.DiagnosticCode == "APPROVAL_REQUIRED" &&
+                !missingApproval.WorkspaceChanged &&
+                missingApproval.Steps[0].Status == Infrastructure::Generation::GenerationEditBatchStepStatus::NotExecuted &&
+                ReadAll(workspace.Path() / "A.hpp") == originalA &&
+                ReadAll(workspace.Path() / "B.cpp") == originalB,
+                "missing batch or per-file approval callbacks must never auto-approve");
+        }
+
+        {
+            TemporaryDirectory workspace;
+            Application::Generation::GenerationPlan plan;
+            Infrastructure::Generation::GenerationPreviewReport preview;
+            makeBatch(workspace.Path(), plan, preview);
+            bool fileApprovalCalled = false;
+            const auto batchDenied = executor.ExecuteEditBatch(
+                plan, preview, workspace.Path(), snapshotLimit,
+                [](const auto&, const auto&) { return false; },
+                [&](const auto&, const auto&, const auto&)
+                {
+                    fileApprovalCalled = true;
+                    return Infrastructure::Generation::CollisionDecision::Replace;
+                });
+            BootstrapForge::Tests::Require(batchDenied.Stopped &&
+                batchDenied.DiagnosticCode == "BATCH_APPROVAL_DENIED" &&
+                !fileApprovalCalled && !batchDenied.WorkspaceChanged &&
+                ReadAll(workspace.Path() / "A.hpp") == originalA &&
+                ReadAll(workspace.Path() / "B.cpp") == originalB,
+                "batch authorization denial must stop before per-file approval and writes");
+        }
+
+        {
+            TemporaryDirectory workspace;
+            Application::Generation::GenerationPlan plan;
+            Infrastructure::Generation::GenerationPreviewReport preview;
+            makeBatch(workspace.Path(), plan, preview);
+            std::size_t approvalCount = 0;
+            const auto report = executor.ExecuteEditBatch(
+                plan, preview, workspace.Path(), snapshotLimit,
+                [](const auto&, const auto&) { return true; },
+                [&](const auto&, const auto&, const auto&)
+                {
+                    if (++approvalCount == 1)
+                    {
+                        WriteAll(workspace.Path() / "B.cpp", "external source change");
+                    }
+                    return Infrastructure::Generation::CollisionDecision::Replace;
+                });
+            BootstrapForge::Tests::Require(report.Stopped && !report.WorkspaceChanged &&
+                approvalCount == 2 &&
+                report.Steps[0].Status == Infrastructure::Generation::GenerationEditBatchStepStatus::NotExecuted &&
+                report.Steps[1].Status == Infrastructure::Generation::GenerationEditBatchStepStatus::Failed &&
+                report.Steps[1].DiagnosticCode == "STALE_ORIGINAL_CONTENT" &&
+                ReadAll(workspace.Path() / "A.hpp") == originalA &&
+                ReadAll(workspace.Path() / "B.cpp") == "external source change",
+                "a source changed during approval must be caught before the batch begins writing");
+        }
+
+        {
+            TemporaryDirectory workspace;
+            WriteAll(workspace.Path() / "outside.txt", "untouched");
+            Application::Generation::GenerationPlan plan;
+            Infrastructure::Generation::GenerationPreviewReport preview;
+            makeBatch(workspace.Path(), plan, preview);
+            auto forgedPreview = preview;
+            forgedPreview.Entries[1].ProposedContent = std::string(proposedB.size(), 'x');
+            bool approvalCalled = false;
+            const auto report = executor.ExecuteEditBatch(
+                plan, forgedPreview, workspace.Path(), snapshotLimit,
+                [&](const auto&, const auto&) { approvalCalled = true; return true; },
+                [&](const auto&, const auto&, const auto&)
+                {
+                    approvalCalled = true;
+                    return Infrastructure::Generation::CollisionDecision::Replace;
+                });
+            BootstrapForge::Tests::Require(report.Stopped && !report.WorkspaceChanged &&
+                report.PreparationFailure && !approvalCalled &&
+                report.PreparationFailure->Code ==
+                    Infrastructure::Generation::GenerationEditPreparationErrorCode::EditContentMismatch &&
+                ReadAll(workspace.Path() / "A.hpp") == originalA &&
+                ReadAll(workspace.Path() / "B.cpp") == originalB &&
+                ReadAll(workspace.Path() / "outside.txt") == "untouched",
+                "altered preview bytes must fail internal preparation before approval or mutation");
+        }
+
+        // Exercise nested existing destinations and a vanished parent while
+        // the owner is reviewing the batch, without timing-dependent races.
+        for (const bool removeParent : {false, true})
+        {
+            TemporaryDirectory workspace;
+            Application::Generation::GenerationPlan plan;
+            Infrastructure::Generation::GenerationPreviewReport preview;
+            makeBatch(workspace.Path(), plan, preview);
+            const auto parent = workspace.Path() / "nested";
+            std::filesystem::create_directory(parent);
+            std::filesystem::rename(workspace.Path() / "B.cpp", parent / "B.cpp");
+            auto entries = plan.Entries();
+            entries[1].RelativePath = std::filesystem::path("nested") / "B.cpp";
+            plan = Application::Generation::GenerationPlan(std::move(entries));
+            preview = executor.Preview(plan, workspace.Path());
+            BootstrapForge::Tests::Require(!preview.HasConflicts(),
+                "nested existing-file fixture should be valid");
+            const auto report = executor.ExecuteEditBatch(
+                plan, preview, workspace.Path(), snapshotLimit,
+                [](const auto&, const auto&) { return true; },
+                [&](const auto& relative, const auto&, const auto&)
+                {
+                    if (removeParent && relative.filename() == "B.cpp")
+                    {
+                        std::filesystem::remove(parent / "B.cpp");
+                        std::filesystem::remove(parent);
+                    }
+                    return Infrastructure::Generation::CollisionDecision::Replace;
+                });
+            if (removeParent)
+            {
+                BootstrapForge::Tests::Require(report.Stopped &&
+                    !report.WorkspaceChanged && !report.Partial &&
+                    report.Steps[1].DiagnosticCode == "STALE_ORIGINAL_CONTENT" &&
+                    !std::filesystem::exists(parent) &&
+                    ReadAll(workspace.Path() / "A.hpp") == originalA,
+                    "a vanished parent must not be recreated by an existing-only batch");
+            }
+            else
+            {
+                BootstrapForge::Tests::Require(report.Completed &&
+                    report.WorkspaceChanged && report.Steps[0].Changed &&
+                    report.Steps[1].Changed &&
+                    ReadAll(parent / "B.cpp") == proposedB &&
+                    ReadAll(workspace.Path() / "A.hpp") == proposedA,
+                    "nested existing files should be replaced without creating directories");
+            }
+        }
+
+#ifdef _WIN32
+        {
+            TemporaryDirectory workspace;
+            WriteAll(workspace.Path() / "outside.txt", "untouched");
+            Application::Generation::GenerationPlan plan;
+            Infrastructure::Generation::GenerationPreviewReport preview;
+            makeBatch(workspace.Path(), plan, preview);
+            const auto lockedPath = workspace.Path() / "B.cpp";
+            HANDLE noDeleteShare = CreateFileW(
+                lockedPath.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            BootstrapForge::Tests::Require(noDeleteShare != INVALID_HANDLE_VALUE,
+                "test should acquire a deterministic replacement-blocking file handle");
+            const auto report = executor.ExecuteEditBatch(
+                plan, preview, workspace.Path(), snapshotLimit,
+                [](const auto&, const auto&) { return true; },
+                [](const auto&, const auto&, const auto&)
+                {
+                    return Infrastructure::Generation::CollisionDecision::Replace;
+                });
+            CloseHandle(noDeleteShare);
+            bool stagingArtifact = false;
+            for (const auto& item : std::filesystem::directory_iterator(workspace.Path()))
+            {
+                if (item.path().filename().string().find(".bootstrapforge-") != std::string::npos)
+                {
+                    stagingArtifact = true;
+                }
+            }
+            BootstrapForge::Tests::Require(!stagingArtifact && !report.Steps[1].Changed,
+                "a failed replacement with successful cleanup must not leave or report a residual mutation");
+            BootstrapForge::Tests::Require(report.Stopped && !report.Completed &&
+                report.WorkspaceChanged && report.Partial &&
+                report.Steps[0].Status == Infrastructure::Generation::GenerationEditBatchStepStatus::Completed &&
+                report.Steps[0].Changed &&
+                report.Steps[1].Status == Infrastructure::Generation::GenerationEditBatchStepStatus::Failed &&
+                report.Steps[1].DiagnosticCode == "FILESYSTEM_WRITE_FAILURE" &&
+                ReadAll(workspace.Path() / "A.hpp") == proposedA &&
+                ReadAll(workspace.Path() / "B.cpp") == originalB &&
+                ReadAll(workspace.Path() / "outside.txt") == "untouched",
+                "a later guarded replacement failure should report actual partial completion without touching other paths");
+        }
+#endif
+    }
+
 }
 
 int main()
@@ -769,6 +1687,8 @@ int main()
     std::cout << "[PASS] Malformed input and file-child rejection\n";
 
     TestTraversalAndCaseInsensitiveDuplicatesRejected();
+    TestGuardedNestedEditPaths();
+    std::cout << "[PASS] Guarded root-relative nested edit paths\n";
     std::cout << "[PASS] Traversal and case-insensitive duplicate rejection\n";
 
     TestDeterministicPlan();
@@ -794,6 +1714,14 @@ int main()
     TestAddAndRemoveFileCommands();
     std::cout << "[PASS] Add/remove commands and preview plan editing\n";
     TestRemoveFilePreviewConfirmationAndStaleProtection();
+    TestTargetedEditOperationCompositionAndApproval();
+    TestTargetedEditRejectionsAndRollback();
+    TestTargetedEditBytePreservationAndLineEndings();
+    TestTargetedEditStaleOriginalProtection();
+    TestReadOnlyEditBatchPreparation();
+    std::cout << "[PASS] Read-only targeted-edit batch preparation\n";
+    TestCoordinatedEditBatchExecution();
+    std::cout << "[PASS] Coordinated guarded multi-file edit execution\n";
     std::cout << "[PASS] Removal preview, confirmation, skip, and stale protection\n";
     std::cout << "All BootstrapForge generation tests passed.\n";
     return EXIT_SUCCESS;

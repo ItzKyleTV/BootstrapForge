@@ -1,0 +1,608 @@
+{
+    "schemaVersion":  1,
+    "project":  "BootstrapForge",
+    "revision":  114,
+    "currentTask":  {
+                        "id":  "EE-146G.5",
+                        "statement":  "Inventory initial adaptive World and coupled resource admission, nested payload, retained snapshot/history and allocator overhead. Establish measured read-only baselines and refusal boundaries before proposing policy changes. Preserve distance-first resolution, complete scientific validation, existing logical pricing and all publication safeguards. No new allocator reservation guarantee, cache authority, or automatic resource-based resolution changes without separate qualification.",
+                        "evidenceIds":  [
+                                            "ee146g4c-prior-state",
+                                            "ee146g4c-receipt"
+                                        ]
+                    },
+    "nextTasks":  [
+
+                  ],
+    "blockers":  [
+                     {
+                         "id":  "intermittent-cli",
+                         "statement":  "WA27 reproduced original Debug reconcile-create raw identity assertion. Test-only stronger exact-byte, semantic and zero-callback assertions; 24 targeted and four complete CLI reruns passed, full Debug79/79 requalified. Controlled sibling churn yielded11/30 unstable_input refusals with unchanged manifest. Historical cause unproven; no guard weakened.",
+                         "evidenceIds":  [
+                                             "ee146g4c-prior-state",
+                                             "wa27-receipt",
+                                             "wa25-receipt"
+                                         ]
+                     },
+                     {
+                         "id":  "adaptive-resource-unqualified",
+                         "statement":  "Logical adaptive/coupled resource admission, immutable paged snapshots, sparse transactions and allocation-reduced complete validation qualified. Default-object estimates cover selected shapes; timings are fixture observations, not calibrated admission. Arbitrary nested payload, external history, actual allocator/host reservation, initial admission, selective validation, universal OOM recovery and incompatible thermal topology remain unqualified. Distance-first policy and complete validator retained.",
+                         "evidenceIds":  [
+                                             "ee144d-resource-receipt",
+                                             "ee144d-publish-receipt",
+                                             "ee144d-sparse-receipt",
+                                             "ee146f4-receipt",
+                                             "ee146g1-receipt",
+                                             "ee146g4c-prior-state",
+                                             "ee146g4c-receipt"
+                                         ]
+                     },
+                     {
+                         "id":  "molecular-resource-unqualified",
+                         "statement":  "Molecular logical output, term additions, accumulator payload and compile-count limits qualified for explicit post-commit sparse materialization. Actual allocator/host reservation, automatic scheduler consumption, cross-batch descriptor cache, per-leaf graph copies and validation overhead remain unqualified. Same-frame exact translation only; no particle dynamics or reaction mutation.",
+                         "evidenceIds":  [
+                                             "ee145-receipt",
+                                             "ee145c-receipt",
+                                             "ee146g4c-prior-state"
+                                         ]
+                     },
+                     {
+                         "id":  "reaction-transaction-unqualified",
+                         "statement":  "Direct/scheduled closed-neutral reactions, prescribed rate, thermochemical reconstruction, canonical/scheduled same-root pair/network exchange, immutable single-law kinetics, direct/scheduled temperature-dependent reactions, detached/direct/scheduled coupled conduction/kinetics and optional coupled graph/scratch/receipt/history logical pricing qualified. Coupled topology, cross-root geometry, empirical conductivity/kinetics, charge, persistence, standalone network/pair optional pricing, actual molecular structure-count pricing, automatic external history tracking, actual allocator reservation and calibrated runtime remain unqualified.",
+                         "evidenceIds":  [
+                                             "ee146c-receipt",
+                                             "ee146d7-receipt",
+                                             "ee146e4-receipt",
+                                             "ee146f1-receipt",
+                                             "ee146f2-receipt",
+                                             "ee146f3-receipt",
+                                             "ee146f4-receipt"
+                                         ]
+                     },
+                     {
+                         "id":  "knowledge-refresh-wa19",
+                         "statement":  "Knowledge revision3 unchanged, active7/8. WA25 revision4 exact candidate preserves19 historical records and active8/8 in both configurations. Guarded owner launcher review matched; remote staging preflight denied. Owner-local apply pending; independently verify exact result, journal and live active records before retirement. No ACL changes.",
+                         "evidenceIds":  [
+                                             "knowledge",
+                                             "wa25-knowledge-receipt",
+                                             "wa25-receipt"
+                                         ]
+                     },
+                     {
+                         "id":  "incremental-artifact-staleness",
+                         "statement":  "WA21a ordinary MSVC header tracking stale despite exit0, root cause unproven; WA21b explicit content-key mitigation contained selected local fixture. WA21c PE/PDB identity and narrow /Z7 restoration experiment qualified; complete toolchain/link/external provenance, debugger/type-server compatibility and representative performance remain unqualified. Both fixture medians below15% gate; production cache explicitly withheld. Reassess WA27, no automatic restore/skip or cleanup. WA27 rechecked WA21c: Release13.91%, Debug7.19%, both below15% gate. Withhold production cache.",
+                         "evidenceIds":  [
+                                             "wa21a-receipt",
+                                             "wa21b-receipt",
+                                             "wa21c-receipt",
+                                             "wa19a-receipt",
+                                             "wa27-receipt"
+                                         ]
+                     },
+                     {
+                         "id":  "parallel-build-production-qualification",
+                         "statement":  "WA22b initial native parallel build timeout and Debug /Zi timeout despite outputs; /nodeReuse:false and embedded /Z7 contained selected six-library fixture. Underlying cause and arbitrary /Zi/job worker lifecycles unqualified. No production concurrency promotion; reassess representative Forge/Engine workloads, memory and job cleanup in WA27. WA27 default serial CTest full qualification only; withhold production scheduling.",
+                         "evidenceIds":  [
+                                             "wa22b-receipt",
+                                             "wa22a-receipt",
+                                             "wa27-receipt"
+                                         ]
+                     },
+                     {
+                         "id":  "connector-outage-unqualified",
+                         "statement":  "WA23 actual connector timeout and unknown-handle refusal observed, native cursor/torn-log recovery qualified on disposable data. Actual network disconnect and expiry of a previously issued session handle untested; no automatic retry or transport authentication claim. Wire bytes/isolated latency unavailable.",
+                         "evidenceIds":  [
+                                             "wa23-receipt"
+                                         ]
+                     },
+                     {
+                         "id":  "codex-transport-unqualified",
+                         "statement":  "WA24 local request published and exact hash reobserved, awaiting acknowledgement. No supported callable Codex command or connected tool discovered. Actual agent delivery, acknowledgement, result and independent review remain blocked until supported transport/manual handoff. No synthesized evidence. WA27 reobserved awaiting_ack, one of four original source refs stale. Preserve immutable request; no delivery claim.",
+                         "evidenceIds":  [
+                                             "wa24-receipt",
+                                             "wa27-receipt"
+                                         ]
+                     }
+                 ],
+    "decisions":  [
+                      {
+                          "id":  "defer-host",
+                          "statement":  "Owner agreed to defer cross-account deployment and preserve prior implementation. Focus on development acceleration.",
+                          "evidenceIds":  [
+                                              "roadmap"
+                                          ]
+                      },
+                      {
+                          "id":  "workflow-rule",
+                          "statement":  "Continue sequential work through implementation, verification and saved results; group tasks where useful. No commits or automatic permission changes.",
+                          "evidenceIds":  [
+                                              "roadmap"
+                                          ]
+                      },
+                      {
+                          "id":  "wa-archived",
+                          "statement":  "WA18-27 local bounded workflow qualification complete: full Forge79/79 and Engine131/131 Release/Debug, original Debug CLI failure preserved and requalification passed, 15 receipts/2667 historical refs audited, 12 exact context pairs and two actual runner termination fixtures. External owner/Codex/connector blockers remain; cache and parallel production promotion withheld. No production policy or Engine code change. Resume EE-146G.3a.",
+                          "evidenceIds":  [
+                                              "ee146g4c-prior-state",
+                                              "wa27-receipt",
+                                              "wa26-receipt",
+                                              "wa18-roadmap"
+                                          ]
+                      },
+                      {
+                          "id":  "ee144d-composite-done",
+                          "statement":  "144D.1 completed: optional explicit post-distance constant-Cv thermal graph, actual fixed interval, exact closure, refusal rollback and deferral; full suites 131/131 before test-only extensions, expanded focused3/3 both configs,20 Release repeats, seven identical diagnostic lines. Requires Thermodynamics link for distance-only adapter too; no graph remapping or memory/exception guarantee.",
+                          "evidenceIds":  [
+                                              "ee144d-composite-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee144d-resource-done",
+                          "statement":  "144D.2 delivered opt-in checked deterministic logical byte/work budgets, separate resident and incremental estimates, ABI-aware inline and scratch costs, fixed cap search with unchanged distance bands and near-first order. Both full suites 131/131, focused4/4,20 repeats each, two bounded Codex reviews. Actual allocator peaks, live host integration, runtime calibration and allocation-failure atomicity not qualified.",
+                          "evidenceIds":  [
+                                              "ee144d-resource-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee144d-publication-done",
+                          "statement":  "144D.3 prepared World publication, owner/revision token, clock instance/time/step binding, report final prvalue construction, preallocated diagnostics/receipts, persistent vector swaps. Both full131/131, focused5/5, Release full precedes test-only first-swap observer extension, final probe646 injected per configuration, zero observed ordinary allocation after publication; 2558 Debug symbol-confirmed iterator proxies excluded from injection after prepublication noexcept-library abort. No compiler checking changes. Universal OOM recovery, aligned allocation, concurrency/reentrancy unqualified; ExecutionReport no longer aggregate, public six-field construction retained.",
+                          "evidenceIds":  [
+                                              "ee144d-publish-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee144d-sparse-done",
+                          "statement":  "144D.4 completed: 18/18 sparse runs, focused 5/5 each, source 55/56 unchanged (test only), exact closure, near-first budget cap9 versus16, immutable roots and no-op revision. Whole-body copy and thermal dependency assessed, no production optimization. Next EE-145.",
+                          "evidenceIds":  [
+                                              "ee144d-sparse-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee145ab-done",
+                          "statement":  "EE-145A/B exact molecular structural projection and distance-first root/World advisory detail implemented. Focused7/7 both, full Release131/131,10 repeated probes each, source55 unchanged/1 test changed/2 new headers. Known-zero/isotope availability, residual conservation and stale-source refusals validated. No canonical writes, particle simulation or chemistry. Next EE-145C.",
+                          "evidenceIds":  [
+                                              "ee145-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee145c-done",
+                          "statement":  "EE-145C bounded post-commit molecular materialization qualified. 12/12 runs,48 scheduler migrations,focused7/7 both. One root plan reused vs23 per-leaf comparison, coarse no compilation, exact residuals, logical output/term/scratch limits and near-prefix deferral. Source56 unchanged/2 changed/1 new. No automatic scheduler observer, cross-batch cache, or actual byte reservation. EE-146A next.",
+                          "evidenceIds":  [
+                                              "ee145c-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146a-done",
+                          "statement":  "EE-146A detached exact stoichiometry qualified, integer and independent exact element/isotope closure, strict versioning and nonnegative amounts; known participating isotopes, residuals preserved, closed transfer guard rejects reaction candidate. Focused7/7 both,10/10 repeats each,58 prior source paths unchanged/1 changed/1 new. No physical reaction write, heat, charge or kinetics. Next EE-146B.",
+                          "evidenceIds":  [
+                                              "ee146a-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146b1-done",
+                          "statement":  "EE-146B.1 exact reference-energy partition and detached candidate qualified. 1024 independent product oracle comparisons per probe, 7/7 focused both,10/10 repeated both. Synthetic 800 J release and 2000 J consumption, mass/U and residual conservation, sibling preservation, ordinary transfer rejects reaction. Canonical publication separately next.",
+                          "evidenceIds":  [
+                                              "ee146b1-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146b2-done",
+                          "statement":  "EE-146B.2 direct canonical reaction and B.3 logical accounting/distance migration qualified: fixed chemical energy, selected neutral model, source rederivation, atomic root/body projection, no-op/rollback and closed transfer. B.2 Release131/131 Debug11/11 focused; B.3 both full131/131,18 runs72 migrations,22 focused checks and maximum schema/mixed late rollback. Exact prior decisions archived in revision35.",
+                          "evidenceIds":  [
+                                              "ee146b2-receipt",
+                                              "ee146b3-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146c-done",
+                          "statement":  "EE-146C scheduled reaction transaction implemented, exact shared canonical preparation and receipt, baseline reuse, mixed/noop atomic publication. Both full131/131,5344 injected failures (5288 refusal/retry,56 coherent recoveries), zero postpublication ordinary allocations;36 sparse runs144 reversible transactions; Codex terminal edge corrected and re-reviewed. Next EE-146D.1 bounded reaction driver.",
+                          "evidenceIds":  [
+                                              "ee146c-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146d1-done",
+                          "statement":  "EE-146D.1 prescribed total leaf rate driver, exact downward binary64 rate/extent admission with residual-aware reactant bounds, actual scheduler recomputation and owning rate receipt qualified. Full Release/Debug 131/131 each,4488 independent exact comparisons,2656 injected ordinary failures,zero postpublication allocations,18 benchmark runs and 72 steps. Next read-only thermochemical reconstruction.",
+                          "evidenceIds":  [
+                                              "ee146d1-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146d2-done",
+                          "statement":  "EE-146D.2 read-only exact reference-consistent constant molar Cv reconstruction and adjacent binary64 temperature bracket qualified; actual reversible reaction and uniform eight children, 3606 final oracle matches, final focused13/13 both, prior full Release131/131. Active-limb optimization 2.11x 1000-body Release reconstruction fixture. Next detached conductive exchange.",
+                          "evidenceIds":  [
+                                              "ee146d2-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146d3-done",
+                          "statement":  "EE-146D.3 detached same-root chemical conduction pair, exact dyadic face adjacency, exact triple-product and equilibrium transfer cap, closed immutable energy candidate, real equal/mixed-depth fixtures and no-op/refusals qualified. 4586 oracle matches, full Release131/131, focused Debug13/13,18 benchmark runs, Codex no confirmed blocker. Next canonical binding and direct publication.",
+                          "evidenceIds":  [
+                                              "ee146d3-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146d4-done",
+                          "statement":  "EE-146D.4 immutable canonical thermal payload and internally rederived direct same-root conduction, exact closure, owning receipt, no-op and changing publication qualified. Both full131/131,1848 fault refusals/retries zero postpublication allocations,36 benchmark runs, bound distance and residual/mixed-depth boundaries; Codex no confirmed blocker. Next scheduled integration.",
+                          "evidenceIds":  [
+                                              "ee146d4-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146d5-done",
+                          "statement":  "EE-146D.5 shared direct/scheduled canonical thermal preparation, distinct exclusive writer, exact timestep/source, owning receipt and atomic mixed/noop publication qualified. Both full builds, Release131/131 Debug focused26/26,4298 total fault injections4266 refusal/retry32 coherent recovery zero postpublication allocations,36 benchmark runs; Codex no confirmed blocker. Next detached simultaneous network.",
+                          "evidenceIds":  [
+                                              "ee146d5-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146d6-done",
+                          "statement":  "EE-146D.6 detached simultaneous exact same-root thermal network qualified, degree-scaled equilibrium and local convex bound, actual max256 faces603 leaves,2460 degree oracle matches256 synthetic networks2238 edge and1556 bracket matches, Release131/131 Debug focused26/26,18 benchmarks. Codex below-reference concern resolved against explicit nonnegative guards. Next canonical and scheduled network.",
+                          "evidenceIds":  [
+                                              "ee146d6-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146d7-done",
+                          "statement":  "EE-146D.7 canonical direct/scheduled simultaneous thermal networks qualified, actual source, all endpoint root permissions, exact timestep and exclusive modes, atomic mixed/noop receipts. Direct no-op output explicitly corrected, both final full builds, Release131/131 Debug focused26/26,4622 final ordinary fault tests plus2012 initial direct, maximum603 leaves256 faces,72 benchmark runs. Next temperature-dependent kinetics.",
+                          "evidenceIds":  [
+                                              "ee146d7-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146e1-done",
+                          "statement":  "EE-146E.1 detached temperature rate table and actual thermochemical reconstruction qualified, exact downward piecewise interpolation/minimum bracket, shared admission and unchanged prescribed capability;2884 interpolation384 interval4488 prescribed comparisons, Release131/131 Debug focused26/26,36 benchmark runs18000 evaluations, actual reaction changes rate and source becomes stale. Next immutable canonical table binding.",
+                          "evidenceIds":  [
+                                              "ee146e1-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146e2-done",
+                          "statement":  "EE-146E.2 immutable root-local one-law kinetics binding, exact model/reaction/thermal/catalog/leaf size and bit-exact table, same-ID semantic consistency, attachment and World selection validation, replacement/reaction preservation and incompatible depth inactivity, resource pricing qualified. Both full builds Release131/131 Debug focused26/26,3312 attachment fault injections all refused/retried zero postpublication allocations,36 benchmark runs12000 bound evaluations. Next direct canonical kinetic reaction.",
+                          "evidenceIds":  [
+                                              "ee146e2-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146e3-done",
+                          "statement":  "EE-146E.3 canonical direct temperature kinetics qualified, actual bound table and source, independent exact rate and extent, chemical closure and final thermal bracket, normalized owning receipts and atomic revision. Release131/131 Debug focused26/26,3110 fault refusals/retries zero postpublication allocations,36 benchmark runs144 exact transactions. Next scheduled kinetics.",
+                          "evidenceIds":  [
+                                              "ee146e3-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146e4-done",
+                          "statement":  "EE-146E.4 scheduled canonical temperature-dependent kinetics qualified, exclusive typed writer and actual source/root/timestep, shared canonical preparation, atomic World/clock/state and owning receipt, fixed driver. Corrected receipt move and scoped Debug bigobj. Release131/131 Debug focused26/26,3622 fault tests3590 refusals32 recoveries zero postpublication allocations,36 benchmark runs144 exact transactions. Next bounded coupled thermochemical evolution.",
+                          "evidenceIds":  [
+                                              "ee146e4-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146f1-done",
+                          "statement":  "EE-146F.1 detached coupled conduction then kinetic split qualified, exact actual baseline and intermediate provenance, independently derived rate, isotope/energy and final thermal closure, sequential canonical oracle, late refusal and no-op modes. Release131/131 Debug focused26/26,1772 allocation refusals/retries no World mutation,36 runs3600 exact previews. Next direct canonical coupled publication.",
+                          "evidenceIds":  [
+                                              "ee146f1-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146f2-done",
+                          "statement":  "EE-146F.2 direct canonical coupled thermochemical publication qualified; actual internally derived same-root conduction then intermediate-temperature kinetics, shared exact chemical projection, one atomic revision and owning receipt. Release131/131 Debug focused26/26,4384 fault refusals/retries zero postpublication allocations,36 runs144 exact transactions. Next scheduled coupled publication.",
+                          "evidenceIds":  [
+                                              "ee146f2-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146f3-done",
+                          "statement":  "EE-146F.3 scheduled canonical coupled thermochemical evolution qualified, exclusive typed actual-source graph/kinetics writer, exact timestep and shared canonical preparation, atomic World/clock/state and owning receipts. Release131/131 Debug focused26/26,4952 fault tests4920 refusals32 recoveries zero postpublication allocations,36 runs144 exact transactions. Next graph and coupled resource accounting.",
+                          "evidenceIds":  [
+                                              "ee146f3-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146f4-done",
+                          "statement":  "EE-146F.4 optional checked coupled graph/molecular/root/World/receipt/history resource admission qualified; actual 256-face512-node graph and mixed-depth/sparse shapes, three exact budget boundaries, five overflows, no fidelity tuning, direct/scheduled atomic refusal and owning estimates. Release131/131 Debug focused26/26, ten final shape runs10000 estimates zero observed ordinary allocations. Next sparse immutable World snapshot foundations.",
+                          "evidenceIds":  [
+                                              "ee146f4-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146g1-done",
+                          "statement":  "EE-146G.1 shared immutable body collection qualified; snapshots share unchanged body storage, eight ordinary edits detach if retained, direct adaptive-only publication shares history, complete validation and ownership preserved. Release131/131 Debug focused26/26,4974 ordinary fault positions,8000 snapshots and144 localized transactions exact. Next sparse canonical publication.",
+                          "evidenceIds":  [
+                                              "ee146g1-receipt",
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "ee146g2-physical-done",
+                          "statement":  "G.2 through G.4c qualification retained by archived checkpoint and receipt. Complete scientific validation remains mandatory. G.4c bounded Matter diagnostics preserve exact order, severity, enum validation and catalog identities; 56 permanent cases, 184320 timed calls, 89/96 median wins and seven slower medians with overlapping ranges. Candidate and live132/132 per configuration. Build invalidation verified, no pricing change, no universal OOM or peak RAM claim.",
+                          "evidenceIds":  [
+                                              "ee146g2-receipt",
+                                              "ee146g2-frame-receipt",
+                                              "ee146g3a-receipt",
+                                              "ee146g4c-prior-state",
+                                              "ee146g4c-receipt"
+                                          ]
+                      },
+                      {
+                          "id":  "pb01-done",
+                          "statement":  "PB01-06 complete for observed buildable projects: paired native runner, catalogs/sweeps, provenance and explicit historical policies, job/build tree, native I/O/CPU/root and member GPU, application regions, actual Engine/Forge integration. Prior full56/56 both, PB06 standalone qualification128 launches96 medians,82 Engine source identities unchanged. Prior evidence retained in revision52 archive. No automatic baseline authority or completeness/attestation claims.",
+                          "evidenceIds":  [
+                                              "ee146g4c-prior-state"
+                                          ]
+                      },
+                      {
+                          "id":  "aba01a-done",
+                          "statement":  "ABA01-08 bounded cooperative dependency/correction, coordination, qualification, benchmark, 7-\u003e3 native calls, project opt-in and policy-selected dual-authorized dispatch complete. ABA08b two successful fixture lifecycles, 30 dispatch refusals, four native failures incl policy drift during tests, focused3/3 each. Exact revision75 archived. No authenticated approval, authoritative head/revocation/replay prevention, direct legacy policy gate, unattended watcher, production opt-in or ACL change.",
+                          "evidenceIds":  [
+                                              "ee146g4c-prior-state"
+                                          ]
+                      }
+                  ],
+    "evidence":  [
+                     {
+                         "id":  "roadmap",
+                         "path":  "out/agent-handoffs/workflow-fail-fast-20261203/WORKFLOW-PRIORITIES.md",
+                         "blake3":  "03d063d5938ca08a280ecaa2cb5ca1a7ff21f604f38d93e16d2a4f298d360820"
+                     },
+                     {
+                         "id":  "ee144d-composite-receipt",
+                         "path":  "out/agent-handoffs/ee144d-composite-20261204/qualification-receipt.json",
+                         "blake3":  "5107ae30689e8f73788b54c7bec3c39d7814a7155e4dec006a250ff8e080ea37"
+                     },
+                     {
+                         "id":  "ee144d-resource-receipt",
+                         "path":  "out/agent-handoffs/ee144d-resources-20261204/qualification-receipt.json",
+                         "blake3":  "f98a6fb36f31771f163904583430492ca013b2324b042d38b5236cf399a8983a"
+                     },
+                     {
+                         "id":  "ee144d-publish-receipt",
+                         "path":  "out/agent-handoffs/ee144d-publication-20261204/qualification-receipt.json",
+                         "blake3":  "bab75297aeac952275ce3ef51bfb379df7c160bde2c32aee12f538c883905724"
+                     },
+                     {
+                         "id":  "ee144d-sparse-receipt",
+                         "path":  "out/agent-handoffs/ee144d-sparse-20261204/qualification-receipt.json",
+                         "blake3":  "08c47cbd052923cbd69b90adabda84334e9151c7e305779db5a64270275af885"
+                     },
+                     {
+                         "id":  "ee145-receipt",
+                         "path":  "out/agent-handoffs/ee145a-molecular-20261204/qualification-receipt.json",
+                         "blake3":  "595ba19729fbb21ee35cbb64993c6e345fd5d82713d0e3b8044e9dd06d31c328"
+                     },
+                     {
+                         "id":  "ee145c-receipt",
+                         "path":  "out/agent-handoffs/ee145c-batch-20261204/qualification-receipt.json",
+                         "blake3":  "246c43a9594fbe6e138d0d2c717d0dd9171a0751f6f38cf499700e2ad54b0e00"
+                     },
+                     {
+                         "id":  "ee146a-receipt",
+                         "path":  "out/agent-handoffs/ee146a-stoichiometry-20261204/qualification-receipt.json",
+                         "blake3":  "0080a6de901ec0a25931aaf80abe63944f632719c1cceba8ac336bf03b63e26a"
+                     },
+                     {
+                         "id":  "ee146b1-receipt",
+                         "path":  "out/agent-handoffs/ee146b1-energy-20261204/qualification-receipt.json",
+                         "blake3":  "725035f83d717a1724c6b8f47e40596ded11cb8274146eaa51308f8a6a61f71e"
+                     },
+                     {
+                         "id":  "ee146b2-receipt",
+                         "path":  "out/agent-handoffs/ee146b2-publication-20261204/qualification-receipt.json",
+                         "blake3":  "3d092faeb2919191c281250a342e741cc0cffcafb5d388178abb2dc2614d7744"
+                     },
+                     {
+                         "id":  "ee146b3-receipt",
+                         "path":  "out/agent-handoffs/ee146b3-chemical-admission-20261204/qualification-receipt.json",
+                         "blake3":  "049dad4bd69ac06d64fa1b5b6559d8b88c1fb244aba28a665243444f6354743b"
+                     },
+                     {
+                         "id":  "ee146c-receipt",
+                         "path":  "out/agent-handoffs/ee146c-scheduled-reaction-20261204/qualification-receipt.json",
+                         "blake3":  "29cecf52a4256df06dc3c66169f066fd17ecca3e3cf83cd6342fbf6371e85453"
+                     },
+                     {
+                         "id":  "ee146d1-receipt",
+                         "path":  "out/agent-handoffs/ee146d1-rate-driver-20261204/qualification-receipt.json",
+                         "blake3":  "62c0885a20e1799490d9cd45bddf1c8382034d527c353bf0873add3434a9143c"
+                     },
+                     {
+                         "id":  "ee146d2-receipt",
+                         "path":  "out/agent-handoffs/ee146d2-thermochemical-20261204/qualification-receipt.json",
+                         "blake3":  "1b7125a0a33d43d237c6b3bf865ebccdbbb6ef4e5f275f2181e1844fbc2a2d36"
+                     },
+                     {
+                         "id":  "ee146d3-receipt",
+                         "path":  "out/agent-handoffs/ee146d3-thermal-exchange-20261204/qualification-receipt.json",
+                         "blake3":  "fe232b9c35db663fd6ca7aa513089661ad0aa81b766b5118206f40c32d24779d"
+                     },
+                     {
+                         "id":  "ee146d4-receipt",
+                         "path":  "out/agent-handoffs/ee146d4-canonical-exchange-20261204/qualification-receipt.json",
+                         "blake3":  "bd9a977f84cd52a87b97b6957b6f14524df3175732d620f7caf0f5d67923fde3"
+                     },
+                     {
+                         "id":  "ee146d5-receipt",
+                         "path":  "out/agent-handoffs/ee146d5-scheduled-exchange-20261204/qualification-receipt.json",
+                         "blake3":  "9e22cc5dcbc4bd5c49ddf1f0ea880944a483e35e7a62af8bbbc8baf4c392e161"
+                     },
+                     {
+                         "id":  "ee146d6-receipt",
+                         "path":  "out/agent-handoffs/ee146d6-thermochemical-network-20261204/qualification-receipt.json",
+                         "blake3":  "6a2d3cfc757b56e7c86572e72ff2cf8b25779670ea0c77b9a348d7ead6d66695"
+                     },
+                     {
+                         "id":  "ee146d7-receipt",
+                         "path":  "out/agent-handoffs/ee146d7b-scheduled-network-20261204/qualification-receipt.json",
+                         "blake3":  "ce023a764d6893f5ffed3684108d2b5779619545cb63d7209bb84d233374c628"
+                     },
+                     {
+                         "id":  "ee146e1-receipt",
+                         "path":  "out/agent-handoffs/ee146e1-temperature-kinetics-20261204/qualification-receipt.json",
+                         "blake3":  "609752db4594ecb8393f19fb4fe8682ce67b663276cf0bf38041ef29b4ce5da8"
+                     },
+                     {
+                         "id":  "ee146e2-receipt",
+                         "path":  "out/agent-handoffs/ee146e2-kinetic-binding-20261204/qualification-receipt.json",
+                         "blake3":  "1865547a7d24f4a0184e55bad6259ac9b5d0530581a3ed7e84656330d7cd5fa9"
+                     },
+                     {
+                         "id":  "ee146e3-receipt",
+                         "path":  "out/agent-handoffs/ee146e3-canonical-kinetics-20261204/qualification-receipt.json",
+                         "blake3":  "0bf2f53e2e7bb236dce5323e511bcaa9a6b62f80d117d040e8449050da891f39"
+                     },
+                     {
+                         "id":  "ee146e4-receipt",
+                         "path":  "out/agent-handoffs/ee146e4-scheduled-kinetics-20261204/qualification-receipt.json",
+                         "blake3":  "7333639810cacf999d2b005fb510e1738b564b124987facd05a4380f2a0c1bd6"
+                     },
+                     {
+                         "id":  "ee146f1-receipt",
+                         "path":  "out/agent-handoffs/ee146f1-detached-coupling-20261205/qualification-receipt.json",
+                         "blake3":  "2af9ff2139948eb8e992c73d973c1f3b8eb31fa6a8c4097722dd8a70286e2b9f"
+                     },
+                     {
+                         "id":  "ee146f2-receipt",
+                         "path":  "out/agent-handoffs/ee146f2-canonical-coupling-20261205/qualification-receipt.json",
+                         "blake3":  "03b85ae21e5035fed6fdbac2ef3ea0b26d6bf57544250394515d6d7e83cee467"
+                     },
+                     {
+                         "id":  "ee146f3-receipt",
+                         "path":  "out/agent-handoffs/ee146f3-scheduled-coupling-20261205/qualification-receipt.json",
+                         "blake3":  "e412e5ab62a2f9302db7d71b55c9180fcf3ec339effa92ee8f7b38749067f8da"
+                     },
+                     {
+                         "id":  "ee146f4-receipt",
+                         "path":  "out/agent-handoffs/ee146f4-coupled-resources-20261205/qualification-receipt.json",
+                         "blake3":  "ccaf832035feda910c96e8afd5f7e2584f99eb0e3bbfe9cd9038e9167840a4ee"
+                     },
+                     {
+                         "id":  "ee146g1-receipt",
+                         "path":  "out/agent-handoffs/ee146g1-sparse-snapshots-20261205/qualification-receipt.json",
+                         "blake3":  "52bd01a3373e14d5244b0c2fe83443918e28ab37df1e2a7c217a020093dbebf9"
+                     },
+                     {
+                         "id":  "ee146g2-receipt",
+                         "path":  "out/agent-handoffs/ee146g2-sparse-publication-20261205/qualification-receipt.json",
+                         "blake3":  "a5617715d5756eaac4bb5a682107fa26d44b09b648a68af0a42881636e001d49"
+                     },
+                     {
+                         "id":  "ee146g2-frame-receipt",
+                         "path":  "out/agent-handoffs/ee146g2-frame-20261205/qualification-receipt.json",
+                         "blake3":  "48239b34874dfbc5892b4443dc443831800647899afe02ba62467268fbcfbfc2"
+                     },
+                     {
+                         "id":  "wa18-roadmap",
+                         "path":  "docs/WorkflowAcceleration3.md",
+                         "blake3":  "0ccd92a8d86ffeee62e0272c21aa8a2457570120553065fce8c550e3b30ebab6"
+                     },
+                     {
+                         "id":  "knowledge",
+                         "path":  "docs/AgentKnowledge.json",
+                         "blake3":  "03c93e13a8b29bdadd0f2cda84a137b57a6a17771e1acfa4f9f99872267cfe8a"
+                     },
+                     {
+                         "id":  "wa25-knowledge-receipt",
+                         "path":  "out/agent-handoffs/bf-knowledge-rev3-applied-20261206/qualification-receipt.json",
+                         "blake3":  "0233b687eb357d2cabcb226d931c8646e801a3fbad62ca04791ca8858565cbfa"
+                     },
+                     {
+                         "id":  "wa19a-receipt",
+                         "path":  "out/agent-handoffs/bf-wa19a-session-bridge-20261206/qualification-receipt.json",
+                         "blake3":  "504cf568588c5be8a1496f1da3bf9ad6b15f1f638499212fe1dff2ed76e16b2c"
+                     },
+                     {
+                         "id":  "wa20c-receipt",
+                         "path":  "out/agent-handoffs/bf-wa20c-mixed-membership-20261206/qualification-receipt.json",
+                         "blake3":  "6573dcfa4d66516eef6ea1008f3d5daad1b97fa07ad6a1fe1f2f2e9c4e980e13"
+                     },
+                     {
+                         "id":  "wa21a-receipt",
+                         "path":  "out/agent-handoffs/bf-wa21a-artifact-audit-20261206/qualification-receipt.json",
+                         "blake3":  "7d837cea1ec282cafa98ab9fb5eefd4aa408819fc9bd38163afba299697e5e1b"
+                     },
+                     {
+                         "id":  "wa21b-receipt",
+                         "path":  "out/agent-handoffs/bf-wa21b-invalidation-20261206/qualification-receipt.json",
+                         "blake3":  "28c5618175213fcab090640026a12210cef8b3047601525db321d05e2c494022"
+                     },
+                     {
+                         "id":  "wa21c-receipt",
+                         "path":  "out/agent-handoffs/bf-wa21c-pdb-cache-20261206/qualification-receipt.json",
+                         "blake3":  "6a8b1a2c153e07da139b99a99b7790d0c3ea6b8532fa61268d89f00235d3f4d8"
+                     },
+                     {
+                         "id":  "wa22a-receipt",
+                         "path":  "out/agent-handoffs/bf-wa22a-test-telemetry-20261206/qualification-receipt.json",
+                         "blake3":  "4678b6bfca95fc57e266abe8baee8904d66aff58a68a10b9e33a70619f331d14"
+                     },
+                     {
+                         "id":  "wa22b-receipt",
+                         "path":  "out/agent-handoffs/bf-wa22b-fresh-build-20261206/qualification-receipt.json",
+                         "blake3":  "3618d414fdea9a8ae575304df00b84d03fc1c5a4692bfc0919772f90656121e2"
+                     },
+                     {
+                         "id":  "wa23-receipt",
+                         "path":  "out/agent-handoffs/bf-wa23b-observation-20261206/qualification-receipt.json",
+                         "blake3":  "18b18187bd5b96f6e3fe2dff842eb268aa8bb3e77575e93ad8be6a67be890aa7"
+                     },
+                     {
+                         "id":  "wa24-receipt",
+                         "path":  "out/agent-handoffs/bf-wa24a-mailbox-20261206/qualification-receipt.json",
+                         "blake3":  "42bd513e446bbac8fe5ad7013029e9ff963cb64b03de0e6690194d016b2fc84f"
+                     },
+                     {
+                         "id":  "wa25-receipt",
+                         "path":  "out/agent-handoffs/bf-wa25a-reliability-20261206/qualification-receipt.json",
+                         "blake3":  "a90cae3214bab217d7cde383b279544304803aa9a564abb4103a8e91fb630e72"
+                     },
+                     {
+                         "id":  "wa26-receipt",
+                         "path":  "out/agent-handoffs/bf-wa26-project-profiles-20261206/qualification-receipt.json",
+                         "blake3":  "cbd4af4e1c8279faa742e5cc54508d036dc483eb6bbe3dbe4b81dc26d947d4ce"
+                     },
+                     {
+                         "id":  "wa27-receipt",
+                         "path":  "out/agent-handoffs/bf-wa27-final-20261206/qualification-receipt.json",
+                         "blake3":  "e4f9c51190b673ec063144a1e9e9dba7d8fd893d9515d138e1da7fabe11ab3d2"
+                     },
+                     {
+                         "id":  "ee146g3a-receipt",
+                         "path":  "out/agent-handoffs/ee146g3a-body-view-20261206/qualification-receipt.json",
+                         "blake3":  "6654131b11198cb651f1698d5c4b394d830eff8bd72799aeadc5d0453a8b9709"
+                     },
+                     {
+                         "id":  "ee146g4c-prior-state",
+                         "path":  "out/agent-checkpoints/revision-114-previous.json",
+                         "blake3":  "8d87e35922785108d10e5497c481398c2bb147ec2c3232d1e51d32f23a947a16"
+                     },
+                     {
+                         "id":  "ee146g4c-receipt",
+                         "path":  "out/agent-handoffs/ee146g3b-body-storage-20261206/g4c-qualification-receipt.json",
+                         "blake3":  "ef86502c1fb9aec00dfc79c58341cacb69ea11fdbbfc31f46ba603d040a5f0c9"
+                     }
+                 ]
+}

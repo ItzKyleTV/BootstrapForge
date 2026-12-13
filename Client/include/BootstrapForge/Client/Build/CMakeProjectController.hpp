@@ -42,7 +42,8 @@ namespace BootstrapForge::Client::Build
         void RunTest(
             const QString& testName);
 
-        void RunAllTests();
+        void RunAllTests(
+            int maximumParallelTests = 1);
 
         [[nodiscard]]
         QStringList RunnableApplications() const;
@@ -139,6 +140,7 @@ namespace BootstrapForge::Client::Build
         QStringList m_discoveredTestNames;
         QHash<QString, QStringList> m_testExecutablesByName;
         QString m_standardOutput;
+        int m_maximumParallelTests = 1;
         QProcess* m_process = nullptr;
         Request m_request = Request::None;
         Phase m_phase = Phase::Idle;

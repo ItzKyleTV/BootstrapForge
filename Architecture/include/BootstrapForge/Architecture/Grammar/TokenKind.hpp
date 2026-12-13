@@ -26,7 +26,7 @@ namespace BootstrapForge::Architecture::Grammar
         IntegerLiteral,
         FloatLiteral,
         StringLiteral,
-    RawStringLiteral,
+        RawStringLiteral,
         BooleanLiteral,
         PathLiteral,
 
@@ -90,6 +90,16 @@ namespace BootstrapForge::Architecture::Grammar
         KeywordCopy,
 
         KeywordInclude,
+
+        KeywordEdit,
+        KeywordExpect,
+        KeywordReplace,
+        KeywordWith,
+        KeywordInsert,
+        KeywordBefore,
+        KeywordAfter,
+        KeywordContent,
+        KeywordText,
 
         //
         // Comments

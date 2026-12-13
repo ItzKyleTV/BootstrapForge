@@ -1,0 +1,55 @@
+cmake_minimum_required(VERSION 3.28)
+# CTest supplies the actual executable, exposing its dependency to the
+# build planner. Retain CLIENT_DIR for older explicit manual invocations.
+if(DEFINED CLIENT_EXECUTABLE)
+    get_filename_component(client_name "${CLIENT_EXECUTABLE}" NAME)
+    if(NOT IS_ABSOLUTE "${CLIENT_EXECUTABLE}" OR
+       NOT client_name STREQUAL "BootstrapForge.Client.exe" OR
+       NOT EXISTS "${CLIENT_EXECUTABLE}" OR IS_DIRECTORY "${CLIENT_EXECUTABLE}")
+        message(FATAL_ERROR "Invalid client executable")
+    endif()
+    get_filename_component(client_dir "${CLIENT_EXECUTABLE}" DIRECTORY)
+    if(DEFINED CLIENT_DIR AND NOT CLIENT_DIR STREQUAL client_dir)
+        message(FATAL_ERROR "Conflicting client directory")
+    endif()
+    set(CLIENT_DIR "${client_dir}")
+endif()
+string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef suffix)
+set(root "${TEST_ROOT}-${suffix}")
+if(EXISTS "${root}")
+    message(FATAL_ERROR "Smoke fixture already exists")
+endif()
+file(MAKE_DIRECTORY "${root}")
+file(GLOB_RECURSE payload LIST_DIRECTORIES false RELATIVE "${CLIENT_DIR}" "${CLIENT_DIR}/*")
+list(LENGTH payload count)
+if(count LESS 5 OR count GREATER 128)
+    message(FATAL_ERROR "Unexpected GUI payload size")
+endif()
+foreach(rel IN LISTS payload)
+    if(NOT rel STREQUAL "BootstrapForge.Client.exe" AND NOT rel MATCHES "\\.dll$")
+        message(FATAL_ERROR "Unexpected GUI deployment product: ${rel}")
+    endif()
+    if(IS_SYMLINK "${CLIENT_DIR}/${rel}")
+        message(FATAL_ERROR "Unexpected symlink in payload")
+    endif()
+    get_filename_component(dir "${rel}" DIRECTORY)
+    file(MAKE_DIRECTORY "${root}/${dir}")
+    file(COPY_FILE "${CLIENT_DIR}/${rel}" "${root}/${rel}")
+    file(SHA256 "${CLIENT_DIR}/${rel}" before)
+    file(SHA256 "${root}/${rel}" after)
+    if(NOT before STREQUAL after)
+        message(FATAL_ERROR "Copied payload differs: ${rel}")
+    endif()
+endforeach()
+file(WRITE "${root}/qt.conf" "[Paths]\nPrefix=.\nPlugins=.\n")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env
+    --unset=QT_PLUGIN_PATH --unset=QT_QPA_PLATFORM_PLUGIN_PATH --unset=QT_QPA_PLATFORM
+    --unset=QML2_IMPORT_PATH --unset=QML_IMPORT_PATH
+    "PATH=$ENV{SystemRoot}/System32"
+    "${root}/BootstrapForge.Client.exe" --startup-smoke
+    WORKING_DIRECTORY "${root}"
+    RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 30)
+if(NOT code STREQUAL "0" OR NOT out MATCHES "BOOTSTRAPFORGE_STARTUP_SMOKE_OK")
+    message(FATAL_ERROR "Packaged startup failed (${code}): ${out}\n${err}\nFixture retained: ${root}")
+endif()
+message(STATUS "Packaged GUI startup passed (${count} files); fixture retained: ${root}")

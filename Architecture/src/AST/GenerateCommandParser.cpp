@@ -13,10 +13,12 @@ namespace BootstrapForge::Architecture::Parsing
 
     GenerateCommandParser::ParseFailure::ParseFailure(
         SourceSpan span,
-        std::string message)
+        std::string message,
+        std::string code)
         :
         std::runtime_error(std::move(message)),
-        m_span(span)
+        m_span(span),
+        m_code(std::move(code))
     {
     }
 
@@ -24,6 +26,12 @@ namespace BootstrapForge::Architecture::Parsing
         GenerateCommandParser::ParseFailure::Span() const noexcept
     {
         return m_span;
+    }
+
+    const std::string&
+        GenerateCommandParser::ParseFailure::Code() const noexcept
+    {
+        return m_code;
     }
 
     GenerateCommandParser::GenerateCommandParser(
@@ -58,7 +66,8 @@ namespace BootstrapForge::Architecture::Parsing
         {
             m_diagnostics.Error(
                 failure.Span(),
-                failure.what());
+                failure.what(),
+                failure.Code());
 
             return nullptr;
         }
@@ -94,6 +103,10 @@ namespace BootstrapForge::Architecture::Parsing
             if (m_tokens.Match(TokenKind::KeywordFile))
             {
                 generate->AddChild(ParseFile());
+            }
+            else if (m_tokens.Match(TokenKind::KeywordEdit))
+            {
+                generate->AddChild(ParseEditFile());
             }
             else if (m_tokens.Match(TokenKind::KeywordAdd))
             {
@@ -147,16 +160,28 @@ namespace BootstrapForge::Architecture::Parsing
                 parent == ParentKind::Subbranch) &&
                 (startKind == TokenKind::KeywordSubbranch ||
                     startKind == TokenKind::KeywordFolder ||
-                    startKind == TokenKind::KeywordFile)) ||
+                    startKind == TokenKind::KeywordFile ||
+                    startKind == TokenKind::KeywordEdit)) ||
             (parent == ParentKind::Folder &&
                 (startKind == TokenKind::KeywordFolder ||
-                    startKind == TokenKind::KeywordFile));
+                    startKind == TokenKind::KeywordFile ||
+                    startKind == TokenKind::KeywordEdit));
 
         if (!allowed)
         {
+            const bool unsupported =
+                startKind == TokenKind::KeywordModify ||
+                startKind == TokenKind::KeywordRename ||
+                startKind == TokenKind::KeywordMove ||
+                startKind == TokenKind::KeywordCopy;
             throw ParseFailure(
                 CurrentSpan(),
-                "This declaration is not allowed at this level of the generate tree.");
+                unsupported
+                    ? "This operation is not supported by generate commands."
+                    : "This declaration is not allowed at this level of the generate tree.",
+                unsupported
+                    ? "UNSUPPORTED_OPERATION"
+                    : "INVALID_DECLARATION_NESTING");
         }
 
         const SourceLocation begin =
@@ -220,6 +245,10 @@ namespace BootstrapForge::Architecture::Parsing
             if (m_tokens.Match(TokenKind::KeywordFile))
             {
                 container->AddChild(ParseFile());
+            }
+            else if (m_tokens.Match(TokenKind::KeywordEdit))
+            {
+                container->AddChild(ParseEditFile());
             }
             else if (m_tokens.Match(TokenKind::KeywordAdd))
             {
@@ -363,6 +392,210 @@ namespace BootstrapForge::Architecture::Parsing
             std::move(name), SourceSpan(begin, end));
     }
 
+    std::unique_ptr<AST::EditFileNode>
+        GenerateCommandParser::ParseEditFile()
+    {
+        const SourceLocation begin = CurrentSpan().Begin();
+        m_tokens.Advance();
+        if (!m_tokens.Consume(TokenKind::KeywordFile))
+        {
+            throw ParseFailure(CurrentSpan(),
+                "Expected 'file' after 'edit'.", "INVALID_EDIT_DECLARATION");
+        }
+        if (!m_tokens.Consume(TokenKind::LeftParenthesis))
+        {
+            throw ParseFailure(CurrentSpan(),
+                "Expected '(' after 'edit file'.", "INVALID_EDIT_DECLARATION");
+        }
+        std::string name = ParseName();
+        if (!m_tokens.Consume(TokenKind::RightParenthesis))
+        {
+            throw ParseFailure(CurrentSpan(),
+                "Expected ')' after the edited file name.",
+                "INVALID_EDIT_DECLARATION");
+        }
+        std::optional<std::string> expectedSourceFingerprint;
+        if (m_tokens.Consume(TokenKind::KeywordExpect))
+        {
+            if (!m_tokens.Match(TokenKind::Identifier) ||
+                m_tokens.Current().Lexeme() != "blake3")
+            {
+                throw ParseFailure(CurrentSpan(),
+                    "Expected 'blake3' after 'expect'.",
+                    "INVALID_EXPECTED_SOURCE_FINGERPRINT");
+            }
+            m_tokens.Advance();
+            if (!m_tokens.Consume(TokenKind::Equals) ||
+                !m_tokens.Match(TokenKind::StringLiteral))
+            {
+                throw ParseFailure(CurrentSpan(),
+                    "Expected a quoted 64-digit hexadecimal BLAKE3 fingerprint after 'expect blake3 ='.",
+                    "INVALID_EXPECTED_SOURCE_FINGERPRINT");
+            }
+
+            const Token token = m_tokens.Current();
+            const std::string& lexeme = token.Lexeme();
+            bool validFingerprint = lexeme.size() == 66 &&
+                lexeme.front() == '"' && lexeme.back() == '"';
+            std::string fingerprint;
+            if (validFingerprint)
+            {
+                fingerprint = lexeme.substr(1, 64);
+                for (char& digit : fingerprint)
+                {
+                    const bool hexadecimal =
+                        (digit >= '0' && digit <= '9') ||
+                        (digit >= 'a' && digit <= 'f') ||
+                        (digit >= 'A' && digit <= 'F');
+                    if (!hexadecimal)
+                    {
+                        validFingerprint = false;
+                        break;
+                    }
+                    if (digit >= 'A' && digit <= 'F')
+                    {
+                        digit = static_cast<char>(digit - 'A' + 'a');
+                    }
+                }
+            }
+            if (!validFingerprint)
+            {
+                throw ParseFailure(token.Span(),
+                    "Expected exactly 64 hexadecimal digits for the BLAKE3 fingerprint.",
+                    "INVALID_EXPECTED_SOURCE_FINGERPRINT");
+            }
+            expectedSourceFingerprint = std::move(fingerprint);
+            m_tokens.Advance();
+        }
+        if (!m_tokens.Consume(TokenKind::LeftBrace))
+        {
+            throw ParseFailure(CurrentSpan(),
+                "Expected '{' after the edited file name.",
+                "INVALID_EDIT_DECLARATION");
+        }
+
+        std::vector<AST::EditDeclaration> edits;
+        SourceLocation end = m_tokens.Current().Span().Begin();
+        while (!m_tokens.IsAtEnd() && !m_tokens.Match(TokenKind::RightBrace))
+        {
+            const SourceLocation declarationBegin = CurrentSpan().Begin();
+            AST::EditDeclaration edit;
+            if (m_tokens.Consume(TokenKind::KeywordReplace))
+            {
+                edit.Kind = AST::EditOperationKind::Replace;
+                if (!m_tokens.Consume(TokenKind::Equals))
+                {
+                    throw ParseFailure(CurrentSpan(), "Expected '=' after 'replace'.",
+                        "INVALID_EDIT_DECLARATION");
+                }
+                edit.Search = ParseRawStringLiteral(end);
+                if (!m_tokens.Consume(TokenKind::KeywordWith) ||
+                    !m_tokens.Consume(TokenKind::Equals))
+                {
+                    throw ParseFailure(CurrentSpan(),
+                        "Expected 'with = triple-quoted content' after the replacement fragment.",
+                        "INVALID_EDIT_DECLARATION");
+                }
+                edit.Content = ParseRawStringLiteral(end);
+            }
+            else if (m_tokens.Consume(TokenKind::KeywordInsert))
+            {
+                if (m_tokens.Consume(TokenKind::KeywordBefore))
+                {
+                    edit.Kind = AST::EditOperationKind::InsertBefore;
+                }
+                else if (m_tokens.Consume(TokenKind::KeywordAfter))
+                {
+                    edit.Kind = AST::EditOperationKind::InsertAfter;
+                }
+                else
+                {
+                    throw ParseFailure(CurrentSpan(),
+                        "Expected 'before' or 'after' after 'insert'.",
+                        "INVALID_EDIT_DECLARATION");
+                }
+                if (!m_tokens.Consume(TokenKind::Equals))
+                {
+                    throw ParseFailure(CurrentSpan(),
+                        "Expected '=' after the insert position.",
+                        "INVALID_EDIT_DECLARATION");
+                }
+                edit.Search = ParseRawStringLiteral(end);
+                if (!m_tokens.Consume(TokenKind::KeywordContent) ||
+                    !m_tokens.Consume(TokenKind::Equals))
+                {
+                    throw ParseFailure(CurrentSpan(),
+                        "Expected 'content = triple-quoted content' after the insertion anchor.",
+                        "INVALID_EDIT_DECLARATION");
+                }
+                edit.Content = ParseRawStringLiteral(end);
+            }
+            else if (m_tokens.Consume(TokenKind::KeywordRemove))
+            {
+                edit.Kind = AST::EditOperationKind::RemoveText;
+                if (!m_tokens.Consume(TokenKind::KeywordText) ||
+                    !m_tokens.Consume(TokenKind::Equals))
+                {
+                    throw ParseFailure(CurrentSpan(),
+                        "Expected 'text = triple-quoted content' after 'remove'.",
+                        "INVALID_EDIT_DECLARATION");
+                }
+                edit.Search = ParseRawStringLiteral(end);
+            }
+            else
+            {
+                throw ParseFailure(CurrentSpan(),
+                    "Expected replace, insert before, insert after, or remove text inside edit file.",
+                    "INVALID_EDIT_DECLARATION");
+            }
+            edit.Span = SourceSpan(declarationBegin, end);
+            edits.emplace_back(std::move(edit));
+        }
+
+        if (edits.empty())
+        {
+            throw ParseFailure(CurrentSpan(),
+                "An edit file block must contain at least one editing declaration.",
+                "INVALID_EDIT_DECLARATION");
+        }
+        if (!m_tokens.Consume(TokenKind::RightBrace))
+        {
+            throw ParseFailure(CurrentSpan(),
+                "Expected '}' to close the edit file block.",
+                "INVALID_EDIT_DECLARATION");
+        }
+        end = m_tokens.Current().Span().Begin();
+        return std::make_unique<AST::EditFileNode>(
+            std::move(name), std::move(edits), SourceSpan(begin, end),
+            std::move(expectedSourceFingerprint));
+    }
+
+    std::string GenerateCommandParser::ParseRawStringLiteral(
+        SourceLocation& end)
+    {
+        if (!m_tokens.Match(TokenKind::RawStringLiteral))
+        {
+            throw ParseFailure(CurrentSpan(),
+                "Expected a triple-quoted multiline value.",
+                "INVALID_EDIT_DECLARATION");
+        }
+        const Token& value = m_tokens.Current();
+        const std::string& lexeme = value.Lexeme();
+        if (lexeme.size() < 6 ||
+            lexeme[0] != '"' || lexeme[1] != '"' || lexeme[2] != '"' ||
+            lexeme[lexeme.size() - 3] != '"' ||
+            lexeme[lexeme.size() - 2] != '"' ||
+            lexeme[lexeme.size() - 1] != '"')
+        {
+            throw ParseFailure(value.Span(),
+                "Unterminated triple-quoted edit content.",
+                "INVALID_EDIT_DECLARATION");
+        }
+        end = value.Span().End();
+        m_tokens.Advance();
+        return lexeme.substr(3, lexeme.size() - 6);
+    }
+
     std::string GenerateCommandParser::ParseName()
     {
         const auto hasMarkdownEscapedUnderscore = [this]
@@ -464,6 +697,15 @@ namespace BootstrapForge::Architecture::Parsing
         case TokenKind::KeywordMove:
         case TokenKind::KeywordCopy:
         case TokenKind::KeywordInclude:
+        case TokenKind::KeywordEdit:
+        case TokenKind::KeywordExpect:
+        case TokenKind::KeywordReplace:
+        case TokenKind::KeywordWith:
+        case TokenKind::KeywordInsert:
+        case TokenKind::KeywordBefore:
+        case TokenKind::KeywordAfter:
+        case TokenKind::KeywordContent:
+        case TokenKind::KeywordText:
         case TokenKind::Dot:
         case TokenKind::Minus:
             return true;

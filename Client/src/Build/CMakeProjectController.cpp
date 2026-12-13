@@ -1,4 +1,5 @@
 #include <BootstrapForge/Client/Build/CMakeProjectController.hpp>
+#include <BootstrapForge/Client/Build/CTestRunArguments.hpp>
 
 #include <QDir>
 #include <QDirIterator>
@@ -289,8 +290,26 @@ namespace BootstrapForge::Client::Build
         BeginRequest(Request::RunTest);
     }
 
-    void CMakeProjectController::RunAllTests()
+    void CMakeProjectController::RunAllTests(
+        int maximumParallelTests)
     {
+        if (m_busy)
+        {
+            return;
+        }
+
+        if (maximumParallelTests < MinimumRunAllTestsParallelism ||
+            maximumParallelTests > MaximumRunAllTestsParallelism)
+        {
+            emit OutputReceived(QStringLiteral(
+                "[ERROR] Maximum test parallelism must be between %1 and %2.\n")
+                .arg(MinimumRunAllTestsParallelism)
+                .arg(MaximumRunAllTestsParallelism));
+            emit OperationFinished(QStringLiteral("Tests"), false);
+            return;
+        }
+
+        m_maximumParallelTests = maximumParallelTests;
         BeginRequest(Request::RunAllTests);
     }
 
@@ -571,23 +590,16 @@ namespace BootstrapForge::Client::Build
             return;
         }
 
-        QStringList arguments{
-            QStringLiteral("--test-dir"), BuildDirectory(),
-            QStringLiteral("--build-config"), QStringLiteral("Debug"),
-            QStringLiteral("--output-on-failure")
-        };
-
-        if (!runAll)
-        {
-            arguments
-                << QStringLiteral("--tests-regex")
-                << QStringLiteral("^%1$").arg(
-                    QRegularExpression::escape(m_pendingTestName));
-        }
+        const QStringList arguments = Detail::MakeCTestRunArguments(
+            BuildDirectory(),
+            runAll,
+            m_pendingTestName,
+            m_maximumParallelTests);
 
         emit OutputReceived(
             runAll
-                ? QStringLiteral("[TEST] Running all registered tests.\n")
+                ? QStringLiteral("[TEST] Running all registered tests (maximum concurrency: %1).\n")
+                    .arg(m_maximumParallelTests)
                 : QStringLiteral("[TEST] Running %1.\n").arg(m_pendingTestName));
 
         StartProcess(

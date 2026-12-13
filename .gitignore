@@ -361,3 +361,8 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# BootstrapForge recovery journals contain exact source snapshots.
+.bootstrapforge/journals/
+*.bfjournal
+.bf-journal-stage-*.tmp
