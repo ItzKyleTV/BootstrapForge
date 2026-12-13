@@ -46,6 +46,7 @@
 #include <set>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -60,6 +61,15 @@ namespace BootstrapForge::CLI
 {
     namespace
     {
+        std::filesystem::path PathFromUtf8Bytes(std::string_view pathBytes)
+        {
+            std::u8string utf8Path;
+            utf8Path.reserve(pathBytes.size());
+            for (const unsigned char byte : pathBytes)
+                utf8Path.push_back(static_cast<char8_t>(byte));
+            return std::filesystem::path(std::move(utf8Path));
+        }
+
         using Json = nlohmann::ordered_json;
         using Details::GuardedApprovalPhaseToken;
         using Details::GuardedCreationFailurePhaseToken;
@@ -7799,7 +7809,7 @@ is initialized and no automatic rollback or cleanup is performed.
                         "Bounded approval evidence preparation failed; the Store was not called."));
                 }
                 const std::filesystem::path expectedJournalPath =
-                    std::filesystem::u8path(d1.C2CanonicalRootPath()) /
+                    PathFromUtf8Bytes(d1.C2CanonicalRootPath()) /
                     ".bootstrapforge" / "journals" / std::filesystem::path(parsed.JournalFile);
 
                 const auto authorizeBatch = [&](const JournaledReconciliationApprovalView& view)

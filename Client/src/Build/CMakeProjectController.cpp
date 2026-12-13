@@ -1,6 +1,7 @@
 #include <BootstrapForge/Client/Build/CMakeProjectController.hpp>
 #include <BootstrapForge/Client/Build/CTestRunArguments.hpp>
 
+#include <QByteArray>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -16,12 +17,22 @@
 
 #include <algorithm>
 
-#ifndef BOOTSTRAPFORGE_QT6_CMAKE_DIR
-#define BOOTSTRAPFORGE_QT6_CMAKE_DIR ""
+#ifndef BOOTSTRAPFORGE_QT6_CMAKE_DIR_UTF8_HEX
+#define BOOTSTRAPFORGE_QT6_CMAKE_DIR_UTF8_HEX ""
 #endif
 
 namespace BootstrapForge::Client::Build
 {
+    namespace
+    {
+        QString CompiledQt6CMakeDirectory()
+        {
+            const QByteArray encodedPath = QByteArray::fromHex(
+                QByteArray(BOOTSTRAPFORGE_QT6_CMAKE_DIR_UTF8_HEX));
+            return QString::fromUtf8(encodedPath.constData(), encodedPath.size());
+        }
+    }
+
     CMakeProjectController::CMakeProjectController(
         QObject* parent)
         :
@@ -151,7 +162,7 @@ namespace BootstrapForge::Client::Build
             QStringLiteral("tools/qt6CMakeDirectory")).toString();
         if (qtDirectory.isEmpty())
         {
-            qtDirectory = QString::fromUtf8(BOOTSTRAPFORGE_QT6_CMAKE_DIR);
+            qtDirectory = CompiledQt6CMakeDirectory();
         }
         const bool qtAvailable = !qtDirectory.isEmpty() && QFileInfo(
             QDir(qtDirectory).filePath(QStringLiteral("Qt6Config.cmake"))).isFile();
@@ -513,7 +524,7 @@ namespace BootstrapForge::Client::Build
             QStringLiteral("tools/qt6CMakeDirectory")).toString().trimmed();
         if (qt6CMakeDirectory.isEmpty())
         {
-            qt6CMakeDirectory = QString::fromUtf8(BOOTSTRAPFORGE_QT6_CMAKE_DIR);
+            qt6CMakeDirectory = CompiledQt6CMakeDirectory();
         }
         qt6CMakeDirectory = QDir::fromNativeSeparators(qt6CMakeDirectory);
         if (!qt6CMakeDirectory.isEmpty() &&

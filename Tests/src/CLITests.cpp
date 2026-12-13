@@ -1850,9 +1850,12 @@ namespace
         const std::string manifestText =
             R"json({"version":1,"resources":[{"id":"a","path":"/a.txt","kind":"file","content":"new\u0000A"},{"id":"b","path":"/B.txt","kind":"file","content":"new B"},{"id":"future","path":"/future.txt","kind":"file","content":"later"}],"relationships":[]})json";
 
-        const auto makeFixture = [&](std::string_view name)
+        const auto makeFixture = [&](std::string_view name,
+            std::filesystem::path workspaceName = {})
         {
-            const auto workspace = temporary->Path() / std::string(name);
+            if (workspaceName.empty())
+                workspaceName = std::filesystem::path(std::string(name));
+            const auto workspace = temporary->Path() / workspaceName;
             const auto manifest = temporary->Path() / (std::string(name) + "-manifest.json");
             std::filesystem::create_directories(workspace / ".bootstrapforge" / "journals");
             WriteAll(workspace / "a.txt", originalA);
@@ -1878,8 +1881,11 @@ namespace
         };
 
         {
-            auto [workspace, manifest, arguments] = makeFixture("interactive update success");
+            auto [workspace, manifest, arguments] = makeFixture("interactive update success",
+                std::filesystem::path(std::u8string(u8"interactive update 東京")));
             static_cast<void>(manifest);
+            Tests::Require(PathToUtf8(workspace).find(Utf8Bytes(u8"東京")) != std::string::npos,
+                "the update fixture workspace must retain its Unicode filesystem path");
             const auto run = Run(arguments, "yes\nyes\nyes\nyes\n", true);
             Tests::Require(run.Result.Code == CLI::CliExitCode::Success,
                 "reconcile-update should complete through the public D3 Store operation: " +
@@ -2990,7 +2996,7 @@ namespace
             "apply", workspace.Path(), commandFile), "y\n", true);
         Tests::Require(applied.Result.Code == CLI::CliExitCode::Success,
             "UTF-8 command should apply through the shared executor");
-        const auto utf8Path = std::filesystem::u8path(Utf8Bytes(u8"résumé.txt"));
+        const auto utf8Path = std::filesystem::path(std::u8string(u8"résumé.txt"));
         Tests::Require(ReadAll(workspace.Path() / "Demo" / utf8Path) ==
                 Utf8Bytes(u8"café 東京"),
             "UTF-8 destination and file content should survive unchanged");

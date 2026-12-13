@@ -89,10 +89,12 @@ target_include_directories(
         "${CMAKE_CURRENT_SOURCE_DIR}/resources"
 )
 
+string(HEX "${Qt6_DIR}" BOOTSTRAPFORGE_QT6_CMAKE_DIR_UTF8_HEX)
+
 target_compile_definitions(
     BootstrapForge.Client
     PRIVATE
-        "BOOTSTRAPFORGE_QT6_CMAKE_DIR=\"${Qt6_DIR}\""
+        "BOOTSTRAPFORGE_QT6_CMAKE_DIR_UTF8_HEX=\"${BOOTSTRAPFORGE_QT6_CMAKE_DIR_UTF8_HEX}\""
 )
 
 add_dependencies(
@@ -157,6 +159,13 @@ add_executable(
     "${CMAKE_SOURCE_DIR}/Tests/src/CTestRunArgumentsTests.cpp"
     src/Build/CMakeProjectController.cpp
     include/BootstrapForge/Client/Build/CMakeProjectController.hpp
+)
+set(BOOTSTRAPFORGE_TEST_QT6_CMAKE_DIR [=[C:\Qt 6 SDKs\6.11.2\msvc2022_64\lib\cmake\Qt6]=])
+string(HEX "${BOOTSTRAPFORGE_TEST_QT6_CMAKE_DIR}" BOOTSTRAPFORGE_TEST_QT6_CMAKE_DIR_UTF8_HEX)
+target_compile_definitions(
+    BootstrapForge.CTestRunArgumentsTests
+    PRIVATE
+        "BOOTSTRAPFORGE_QT6_CMAKE_DIR_UTF8_HEX=\"${BOOTSTRAPFORGE_TEST_QT6_CMAKE_DIR_UTF8_HEX}\""
 )
 
 target_include_directories(

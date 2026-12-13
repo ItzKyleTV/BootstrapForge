@@ -337,6 +337,7 @@ namespace
             QStringLiteral("BootstrapForge"),
             QStringLiteral("BootstrapForge.Client"));
         settings.setValue(QStringLiteral("tools/cmakeExecutable"), fakeCMake);
+        settings.remove(QStringLiteral("tools/qt6CMakeDirectory"));
         settings.sync();
         if (settings.status() != QSettings::NoError)
         {
@@ -355,6 +356,15 @@ namespace
         if (controller.ProjectRoot().isEmpty())
         {
             Fail("The controller did not accept the temporary project root.");
+            return 1;
+        }
+
+        const QString readinessReport = controller.ToolchainReadinessReport();
+        const QString expectedQtDirectory = QStringLiteral(
+            "C:\\Qt 6 SDKs\\6.11.2\\msvc2022_64\\lib\\cmake\\Qt6");
+        if (!readinessReport.contains(expectedQtDirectory))
+        {
+            Fail("The compiled Qt directory must preserve spaces and Windows backslashes.");
             return 1;
         }
 
