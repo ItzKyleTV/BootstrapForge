@@ -69,3 +69,16 @@ if ($actual -ne $expected) { throw 'Source ZIP checksum mismatch.' }
 Expand-Archive -LiteralPath $zip.FullName -DestinationPath .\BootstrapForge-source
 
 The archive is built from the exact commit tested by the workflow. It contains tracked source, shared project files, and this guide; it excludes CMakeUserPresets.json, generated build state, compiled executables/libraries, and Qt runtime payloads. The checked-in CMakePresets.json contains shared project build presets and remains part of the source tree.
+
+CI runnable Release preview and checksum
+A successful Windows CI run also uploads `bootstrapforge-preview-<12-character commit>` after both Debug and Release build/test jobs pass. The artifact contains a versioned runnable Release ZIP and its SHA-256 manifest. It includes the Qt runtime payload and tested Release launcher/client/CLI, is bound to the exact tested commit, and is retained for 14 days. It does not include developer Runtime executables, build/test outputs, PDB files, or `vc_redist.x64.exe`.
+
+Download the preview artifact from the successful run's Actions page and extract the downloaded artifact ZIP. Verify the contained preview ZIP before extracting it:
+
+$preview = Get-ChildItem -LiteralPath . -Filter 'BootstrapForge-preview-*.zip'
+$expected = ((Get-Content -LiteralPath ($preview.FullName + '.sha256') -Raw).Trim() -split '\s+')[0]
+$actual = (Get-FileHash -LiteralPath $preview.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actual -ne $expected) { throw 'Release preview ZIP checksum mismatch.' }
+Expand-Archive -LiteralPath $preview.FullName -DestinationPath .\BootstrapForge-preview
+
+Open `BootstrapForge-preview\README.txt` and `RUN-ALL-TESTS.txt` for usage notes, then start `BootstrapForge-preview\BootstrapForge.exe`. Install the Microsoft Visual C++ 2015–2022 x64 Redistributable if it is not already present. The preview is a local-use build, not a signed installer or a redistribution-cleared release.

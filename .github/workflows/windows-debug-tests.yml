@@ -64,6 +64,19 @@ jobs:
           Add-Content -LiteralPath $workflowLog -Value 'Qt architecture: win64_msvc2022_64; archive: qtbase (Core, Gui, Widgets)'
           Add-Content -LiteralPath $workflowLog -Value "Configuration: $env:CONFIGURATION"
 
+      - name: Use isolated local test workspace roots
+        shell: pwsh
+        run: |
+          $userTempRoot = Join-Path $env:LOCALAPPDATA 'Temp'
+          $tempRoot = Join-Path $userTempRoot "bootstrapforge-ci-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT-$env:CONFIGURATION"
+          New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
+          @(
+            "TEMP=$tempRoot"
+            "TMP=$tempRoot"
+          ) | Add-Content -LiteralPath $env:GITHUB_ENV
+          $workflowLog = Join-Path (Join-Path $env:RUNNER_TEMP "bootstrapforge-ci-logs-$env:CONFIGURATION") 'workflow.log'
+          Add-Content -LiteralPath $workflowLog -Value "Fixture TEMP/TMP root with inherited profile ACLs: $tempRoot"
+
       - name: Build ${{ matrix.configuration }} and run all CTest cases
         shell: pwsh
         env:
@@ -109,6 +122,54 @@ jobs:
           if ($helperExitCode -ne 0) {
             exit $helperExitCode
           }
+
+      - name: Stage tested Release preview payload
+        if: matrix.configuration == 'Release'
+        shell: pwsh
+        run: |
+          $attempt = if ([string]::IsNullOrWhiteSpace($env:GITHUB_RUN_ATTEMPT)) { '1' } else { $env:GITHUB_RUN_ATTEMPT }
+          $buildRoot = Join-Path $env:RUNNER_TEMP "bootstrapforge-q19-$env:GITHUB_RUN_ID-$attempt-Release"
+          $packageRoot = Join-Path $env:RUNNER_TEMP "bootstrapforge-preview-stage-$env:GITHUB_RUN_ID-$attempt"
+          $clientDir = Join-Path $buildRoot 'client-package\Release'
+          $launcher = Join-Path $buildRoot 'launcher-bin\Release\BootstrapForge.exe'
+          $cli = Join-Path $buildRoot 'bin\Release\BootstrapForgeCLI.exe'
+          foreach ($required in @($clientDir, $launcher, $cli)) {
+            if (-not (Test-Path -LiteralPath $required)) {
+              throw "Tested Release build output is missing: $required"
+            }
+          }
+          $stageScript = Join-Path $env:GITHUB_WORKSPACE 'Tests/scripts/StageClientDistribution.cmake'
+          $cmake = (Get-Command cmake -ErrorAction Stop).Source
+          $stageArguments = @(
+            "-DCLIENT_DIR=$clientDir"
+            "-DLAUNCHER=$launcher"
+            "-DCLI=$cli"
+            '-DCONFIGURATION=Release'
+            "-DPACKAGE_ROOT=$packageRoot"
+            '-P'
+            $stageScript
+          )
+          $recordedArgv = @($cmake) + $stageArguments
+          Write-Host ('Release staging argv: ' + (ConvertTo-Json -InputObject $recordedArgv -Compress))
+          & $cmake @stageArguments
+          $stageExitCode = $LASTEXITCODE
+          if ($stageExitCode -ne 0) {
+            exit $stageExitCode
+          }
+          [IO.File]::WriteAllText(
+            (Join-Path $packageRoot 'Q23-WORKFLOW-COMMIT.txt'),
+            $env:GITHUB_SHA + [Environment]::NewLine,
+            [Text.UTF8Encoding]::new($false)
+          )
+
+      - name: Upload tested Release preview staging payload
+        if: matrix.configuration == 'Release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bootstrapforge-preview-stage-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/bootstrapforge-preview-stage-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Upload ${{ matrix.configuration }} configure, build, and CTest logs
         if: always()
@@ -157,5 +218,40 @@ jobs:
         with:
           name: bootstrapforge-source-${{ steps.package.outputs.version }}
           path: ${{ runner.temp }}/bootstrapforge-source-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Download tested Release preview staging payload
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bootstrapforge-preview-stage-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/bootstrapforge-preview-stage-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Test Release preview package contents
+        shell: pwsh
+        run: |
+          $testScript = Join-Path $env:GITHUB_WORKSPACE 'Tests/scripts/PackageReleasePreviewTests.ps1'
+          & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $testScript -RepositoryRoot $env:GITHUB_WORKSPACE
+          $testExitCode = $LASTEXITCODE
+          if ($testExitCode -ne 0) {
+            exit $testExitCode
+          }
+
+      - name: Create tested Release preview ZIP and SHA-256 manifest
+        id: preview
+        shell: pwsh
+        run: |
+          $attempt = if ([string]::IsNullOrWhiteSpace($env:GITHUB_RUN_ATTEMPT)) { '1' } else { $env:GITHUB_RUN_ATTEMPT }
+          $stagingDirectory = Join-Path $env:RUNNER_TEMP "bootstrapforge-preview-stage-$env:GITHUB_RUN_ID-$attempt"
+          $outputDirectory = Join-Path $env:RUNNER_TEMP "bootstrapforge-preview-output-$env:GITHUB_RUN_ID-$attempt"
+          $packageScript = Join-Path $env:GITHUB_WORKSPACE 'Scripts/Package-ReleasePreview.ps1'
+          $result = & $packageScript -StagingDirectory $stagingDirectory -Commit $env:GITHUB_SHA -OutputDirectory $outputDirectory
+          "version=$($result.Version)" >> $env:GITHUB_OUTPUT
+
+      - name: Upload runnable Release preview and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bootstrapforge-preview-${{ steps.preview.outputs.version }}
+          path: ${{ runner.temp }}/bootstrapforge-preview-output-${{ github.run_id }}-${{ github.run_attempt }}/
           if-no-files-found: error
           retention-days: 14

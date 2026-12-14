@@ -78,7 +78,7 @@ See BootstrapForgeRoadmap.md and BootstrapForgeReconciliationAssessment.md for i
 
 ## Windows CI
 
-The [Windows build and tests workflow](.github/workflows/windows-debug-tests.yml) runs for pull requests targeting `master` and can also be started with `workflow_dispatch`. A Windows Server 2022 x64 matrix installs Qt 6.11.2 for MSVC 2022 x64, then invokes `Build-And-Test.ps1` in both Debug and Release with CTest parallelism set to 8. Each configuration gets its own external build directory, logs, and diagnostic artifact. Configure, build, and test output is uploaded even when a step fails. The workflow uses read-only repository contents permission and does not publish releases or binaries.
+The [Windows build and tests workflow](.github/workflows/windows-debug-tests.yml) runs for pull requests targeting `master` and can also be started with `workflow_dispatch`. A Windows Server 2022 x64 matrix installs Qt 6.11.2 for MSVC 2022 x64, then invokes `Build-And-Test.ps1` in both Debug and Release with CTest parallelism set to 8. Each configuration gets its own external build directory, logs, and diagnostic artifact. Configure, build, and test output is uploaded even when a step fails. After both configurations pass, the workflow uploads a tested source archive and a runnable Release preview as temporary workflow artifacts. It does not create a GitHub Release.
 
 The standalone helper accepts `-Configuration Debug` or `-Configuration Release`; it defaults to Debug. See [BUILD-AND-RUN.txt](BUILD-AND-RUN.txt) for both commands and the manual configure/build/test sequence.
 
@@ -97,6 +97,20 @@ Download both files from the successful run's Actions page, then verify the arch
     Expand-Archive -LiteralPath $zip.FullName -DestinationPath .\BootstrapForge-source
 
 Use the included BUILD-AND-RUN.txt for the clean Debug build and test instructions.
+
+### Runnable Release preview from Windows CI
+
+After a successful Debug and Release run, the package-source job also uploads the tested Release client as `bootstrapforge-preview-<12-character commit>`. The artifact contains a versioned preview ZIP, a SHA-256 file, the Qt runtime and plugins needed by the client, the launcher, and the CLI. It is retained for 14 days and is bound to the exact commit tested by the workflow. The package excludes developer runtime executables, test/build outputs, PDBs, and the VC++ redistributable installer. A Microsoft Visual C++ 2015–2022 x64 Redistributable installation may be required on the machine that runs it.
+
+Download the artifact from the successful run's Actions page. After extracting the downloaded artifact, verify the included preview ZIP and extract it:
+
+    $zip = Get-ChildItem -LiteralPath . -Filter 'BootstrapForge-preview-*.zip'
+    $expected = ((Get-Content -LiteralPath ($zip.FullName + '.sha256') -Raw).Trim() -split '\s+')[0]
+    $actual = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actual -ne $expected) { throw 'Release preview ZIP checksum mismatch.' }
+    Expand-Archive -LiteralPath $zip.FullName -DestinationPath .\BootstrapForge-preview
+
+Open `BootstrapForge-preview\README.txt` and `RUN-ALL-TESTS.txt` for the local-use notes, install the Microsoft Visual C++ 2015–2022 x64 Redistributable if it is missing, then start `BootstrapForge-preview\BootstrapForge.exe`. The preview is not a signed installer or a redistribution-cleared release.
 
 ### Desktop deployment layout (Windows)
 

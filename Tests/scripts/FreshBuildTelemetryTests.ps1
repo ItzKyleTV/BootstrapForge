@@ -2,6 +2,7 @@ param([string]$Graph,[string]$Cli,[string]$CMake,[string]$Evidence)
 $ErrorActionPreference='Stop';$enc=[Text.UTF8Encoding]::new($false);$nl=[char]10
 $root=(Join-Path $env:LOCALAPPDATA ('bf-fresh-build-'+[Guid]::NewGuid().ToString('N'))).Replace('\','/')
 $Evidence=Join-Path $Evidence ([Guid]::NewGuid().ToString('N'));New-Item -ItemType Directory $root,$Evidence|Out-Null
+$parallelSlots=[Math]::Min(4,[Math]::Max(1,[Environment]::ProcessorCount-1))
 "fresh build fixture=$root evidence=$Evidence"
 function A($c,$m){if(!$c){throw $m}}
 function Raw($p,$s){[IO.File]::WriteAllText("$root/$p",[string]$s,$enc)}
@@ -66,7 +67,7 @@ $results=@()
 foreach($cfg in @('Release','Debug')){
  for($i=0;$i -lt 3;$i++){
   $name="$($cfg.ToLower())-$i"
-  if($i%2 -eq 0){$a=Trial "$name-serial" $cfg 1;$b=Trial "$name-parallel" $cfg 4;$first='serial'}else{$b=Trial "$name-parallel" $cfg 4;$a=Trial "$name-serial" $cfg 1;$first='parallel'}
+  if($i%2 -eq 0){$a=Trial "$name-serial" $cfg 1;$b=Trial "$name-parallel" $cfg $parallelSlots;$first='serial'}else{$b=Trial "$name-parallel" $cfg $parallelSlots;$a=Trial "$name-serial" $cfg 1;$first='parallel'}
   $results+=@([ordered]@{config=$cfg;pair=$i;first=$first;serial=$a;parallel=$b})
  }
 }
@@ -75,6 +76,6 @@ Trial existing Release 1 2 fresh_build_destination_exists_or_unavailable $false 
 $m.resources.reservedLogicalProcessors=256;Trial budget Release 4 2 fresh_build_resource_budget;$m.resources.reservedLogicalProcessors=1
 $old=$m.references[0].blake3;$m.references[0].blake3='1'*64;Trial stale Release 1 2 coordination_reference_changed;$m.references[0].blake3=$old
 foreach($n in @('auth','budget','stale')){A (!(Test-Path "$root/wa22-build-$n")) 'refusal created directory'}
-Save analysis.json ([ordered]@{format='wa22b-fixture-v1';workspace=$root;pairs=$results;refusals=4;expected=$expected;automaticPromotion=$false})
+Save analysis.json ([ordered]@{format='wa22b-fixture-v1';workspace=$root;selectedParallelSlots=$parallelSlots;pairs=$results;refusals=4;expected=$expected;automaticPromotion=$false})
 Get-ChildItem $root -File|Copy-Item -Destination $Evidence
 'WA22b fresh build experiment passed'
