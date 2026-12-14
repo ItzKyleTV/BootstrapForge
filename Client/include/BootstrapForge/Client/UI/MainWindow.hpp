@@ -1,8 +1,11 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QJsonObject>
 
+#include <atomic>
 #include <QString>
+#include <thread>
 #include <QStringList>
 
 class QAction;
@@ -42,7 +45,7 @@ namespace BootstrapForge::Client::UI
         explicit MainWindow(
             QWidget* parent = nullptr);
 
-        ~MainWindow() override = default;
+        ~MainWindow() override;
 
     private:
 
@@ -81,6 +84,15 @@ namespace BootstrapForge::Client::UI
 
         void CreateNewProject();
 
+        void PreviewReconciliation(
+            bool reviewUpdates);
+
+        void ApplyReviewedReconciliationUpdates();
+
+        void UpdateReconciliationActionAvailability();
+
+        void UpdateProjectActionAvailability();
+
         void OpenProjectWorkspace(
             const QString& path);
 
@@ -105,6 +117,8 @@ namespace BootstrapForge::Client::UI
 
         void RebuildTestMenu(
             const QStringList& testNames);
+
+        void RunAllTests();
 
         void ResetWindowLayout();
 
@@ -171,6 +185,9 @@ namespace BootstrapForge::Client::UI
         QAction* m_openAction = nullptr;
         QAction* m_openProjectAction = nullptr;
         QAction* m_generateAction = nullptr;
+        QAction* m_reconciliationPreviewAction = nullptr;
+        QAction* m_scopedReconciliationPreviewAction = nullptr;
+        QAction* m_reconciliationApplyAction = nullptr;
 
         QAction* m_copyDirectoryTreeAction = nullptr;
 
@@ -253,6 +270,13 @@ namespace BootstrapForge::Client::UI
         QProcess* m_gitPushProcess = nullptr;
 
         QProcess* m_githubLoginProcess = nullptr;
+
+        QProcess* m_reconciliationPreviewProcess = nullptr;
+        std::atomic_bool m_reconciliationUpdateRunning = false;
+        std::thread m_reconciliationUpdateThread;
+        QString m_lastReconciliationWorkspaceRoot;
+        QString m_lastReconciliationManifestPath;
+        QJsonObject m_lastReconciliationUpdateIdentity;
 
         QFileDialog* m_openProjectDialog = nullptr;
 

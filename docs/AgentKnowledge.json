@@ -1,0 +1,344 @@
+{
+  "project": "bootstrapforge",
+  "records": [
+    {
+      "evidence": [
+        {
+          "blake3": "da5e9e0fc9c5a6c68afee0f6ca1a620623693127135e1a70210c48642a0ad0f1",
+          "path": "CLI/CMakeLists.txt"
+        },
+        {
+          "blake3": "3973959f0d75e68341aaa6fb0d7900256618b44f9c6ce8124da4891a8c2de3f4",
+          "path": "CLI/include/BootstrapForge/CLI/InspectionClient.hpp"
+        },
+        {
+          "blake3": "027fc15679347edff4a61e6d9c0e08d06c35b44973eb71be1cc532e52aab79b1",
+          "path": "CLI/src/InspectionAdapterMain.cpp"
+        }
+      ],
+      "id": "native-architecture",
+      "kind": "architecture",
+      "origin": "documented",
+      "recordedDate": "2026-12-02",
+      "statement": "BootstrapForge is native C++23; the CLI Core links Architecture, Application and Infrastructure. The Windows inspection adapter uses the native finite read-only session client."
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "d399295ae9f00799dc7a236d319a13a8b4fedafcc1397bdad7c9eeff2a9832d2",
+          "path": "docs/AgentExperience.md"
+        }
+      ],
+      "id": "development-conventions",
+      "kind": "convention",
+      "origin": "documented",
+      "recordedDate": "2026-12-02",
+      "statement": "Preserve user changes and do not commit or destructively clean without explicit direction. Review and independently verify guarded edits, preserve approval boundaries, and keep full qualification mandatory."
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "1a3238c1f3c2b88672cb2c1e31c0a87da840075210defeaaf4794545d611e906",
+          "path": "out/benchmarks/ref13-debug-ctest.log"
+        },
+        {
+          "blake3": "8d2a1243dac72fe592ac8f6e39262a43a46142b27684ec8c76e4c4c6c49750ed",
+          "path": "out/benchmarks/ref13-release-ctest.log"
+        }
+      ],
+      "id": "qualification-baseline",
+      "kind": "observation",
+      "origin": "agent_observed",
+      "recordedDate": "2026-12-02",
+      "statement": "REF-13 full Debug and Release builds each passed 32/32 registered tests before AGX changes; this historical receipt is not current qualification."
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "37f043f0f74a594035cd0f9f58249abb4f03ef5072798f77d6ea53b70df18f07",
+          "path": "out/benchmarks/agx02b-adapter-release-20261203-025353.benchmark.json"
+        }
+      ],
+      "id": "adapter-benchmark",
+      "kind": "observation",
+      "origin": "agent_observed",
+      "recordedDate": "2026-12-02",
+      "statement": "AGX-02b Release workload verified eight stat/read observations; median 113.3289 ms direct versus 173.7436 ms adapter. Process starts fell from eight to two, but elapsed time increased."
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "a81dc0681277aef3d162d58a645449e8bcaa37752575776963bbc9d27f0de0b2",
+          "path": "out/agent-handoffs/d3-response-20261202/agx01-revalidated-debug.json"
+        },
+        {
+          "blake3": "a81dc0681277aef3d162d58a645449e8bcaa37752575776963bbc9d27f0de0b2",
+          "path": "out/agent-handoffs/d3-response-20261202/agx01-revalidated-release.json"
+        }
+      ],
+      "id": "d3-pending",
+      "kind": "blocker",
+      "origin": "agent_observed",
+      "recordedDate": "2026-12-02",
+      "statement": "D3 retained exact review matched in Debug and Release. Actual guarded apply requires the existing interactive approval boundary; the redirected remote stream could not satisfy it. Revalidate journal and source identities before acting."
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "d399295ae9f00799dc7a236d319a13a8b4fedafcc1397bdad7c9eeff2a9832d2",
+          "path": "docs/AgentExperience.md"
+        }
+      ],
+      "id": "host-integration",
+      "kind": "blocker",
+      "origin": "documented",
+      "recordedDate": "2026-12-02",
+      "statement": "Real protected host enrollment, separate account and transport qualification, actual connector exposure and Codex delivery remain open; no production activation established."
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "ea6b867e51098579a35a358f96b365d2a8bcd7bf133ce27ad201ef3aa6f800c5",
+          "path": "CLI/src/ProjectKnowledgeMain.cpp"
+        },
+        {
+          "blake3": "8782c2670455af6e1586536e22d62313619a490c21d4c3fe4e481b349c3cc9f5",
+          "path": "Tests/scripts/ProjectKnowledgeTests.cmake"
+        }
+      ],
+      "id": "knowledge-policy",
+      "kind": "decision",
+      "origin": "documented",
+      "recordedDate": "2026-12-02",
+      "statement": "Persist bounded project records with explicit origin and evidence references. Matching bytes do not establish truth, authentication, authority, completeness or an atomic snapshot."
+    },
+    {
+      "evidence": [],
+      "id": "engine-resumption",
+      "kind": "next_task",
+      "origin": "documented",
+      "recordedDate": "2026-12-02",
+      "statement": "After integration gates are resolved, refresh EndlessEngine task 108 Newtonian receiver-strip evidence against its own current roadmap before modifying it."
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "c61ac30b0c1d2fbe555374f7e0284d4c88aff9c1cd2a23feca46451e4655e25a",
+          "path": "CLI/CMakeLists.txt"
+        },
+        {
+          "blake3": "ab8748897c9258b5c992162acecc59a22b027efcae264384b838b0aaf8c1c4c8",
+          "path": "CLI/src/AgentProtectedHostLaunch.cpp"
+        },
+        {
+          "blake3": "3973959f0d75e68341aaa6fb0d7900256618b44f9c6ce8124da4891a8c2de3f4",
+          "path": "CLI/include/BootstrapForge/CLI/InspectionClient.hpp"
+        }
+      ],
+      "id": "native-architecture-v2",
+      "kind": "architecture",
+      "origin": "documented",
+      "recordedDate": "2026-12-03",
+      "statement": "Native C++23 CLI Core shares Architecture, Application and Infrastructure; Windows native inspection, coordination, knowledge, staging preflight and protected host launch interfaces are separate from approval authority.",
+      "supersedes": "native-architecture"
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "465b5109a06b092db1af648f655831b8e65c87418c36ec8d69c94ec3a16a8f68",
+          "path": "docs/AgentWorkflow.md"
+        },
+        {
+          "blake3": "faa131f2fe3dfa59548be8523e6c2503ada4d62d03f0ecdcf7cad26f6d4e9a08",
+          "path": "out/agent-handoffs/d3-owner-local-20261203/d3-owner-apply-result.json"
+        }
+      ],
+      "id": "development-conventions-v2",
+      "kind": "convention",
+      "origin": "documented",
+      "recordedDate": "2026-12-03",
+      "statement": "Preserve user changes; no implicit commits or destructive cleanup. Fresh reviewed identities, independent native owner approval, exact result verification, and full regression are required for guarded edits. Owner-local elevation is not agent or host elevation.",
+      "supersedes": "development-conventions"
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "2137e09d524ac0e535f1cf894566eb6c18f9ea49a544d6396142c264c34e640c",
+          "path": "out/agent-handoffs/d3-owner-local-20261203/qualification-receipt.json"
+        },
+        {
+          "blake3": "4e62e2cc355ead8e4d42e96f1105eda92f961e4ad9996d2f6cb268cd23fbf754",
+          "path": "out/agent-handoffs/d3-owner-local-20261203/debug-ctest-serial.log"
+        },
+        {
+          "blake3": "93e2d18e5f70005bf9db82a5727a634248f679a0449e269738c263690711d629",
+          "path": "out/agent-handoffs/d3-owner-local-20261203/release-ctest-serial.log"
+        }
+      ],
+      "id": "qualification-baseline-v2",
+      "kind": "observation",
+      "origin": "agent_observed",
+      "recordedDate": "2026-12-03",
+      "statement": "After strengthened D3, both builds succeeded; sequential CTest passed 45/45 Debug (91.29s) and Release (49.98s). Initial parallel runs passed 44/45 and 43/45 respectively; existing unstable manifest ancestor observations remain a reliability issue, with metadata churn a hypothesis. No weakened checks or tests.",
+      "supersedes": "qualification-baseline"
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "ffcf6eac6e98380b54607ecb109b7a522cabc2696db0a2578e73ca2df50774c4",
+          "path": "out/agent-handoffs/agx09-10-qualified-20261203-003205/benchmark-summary.json"
+        }
+      ],
+      "id": "adapter-benchmark-v2",
+      "kind": "observation",
+      "origin": "agent_observed",
+      "recordedDate": "2026-12-03",
+      "statement": "Historical seven-pair AGX09-10 benchmark: batch-stat reduced median latency 81.38% Debug and 84.60% Release; mixed adapter slower 10.47% and 21.36%. Retain direct mixed calls for that workload and remeasure on changes.",
+      "supersedes": "adapter-benchmark"
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "2137e09d524ac0e535f1cf894566eb6c18f9ea49a544d6396142c264c34e640c",
+          "path": "out/agent-handoffs/d3-owner-local-20261203/qualification-receipt.json"
+        },
+        {
+          "blake3": "faa131f2fe3dfa59548be8523e6c2503ada4d62d03f0ecdcf7cad26f6d4e9a08",
+          "path": "out/agent-handoffs/d3-owner-local-20261203/d3-owner-apply-result.json"
+        },
+        {
+          "blake3": "8c2deabc06505c6b3e7d50d9406bbd9612e41058210df4a82ba9ef9f42cb1391",
+          "path": "out/agent-handoffs/d3-owner-local-20261203/journal-inspect.json"
+        }
+      ],
+      "id": "d3-resolution-v2",
+      "kind": "blocker",
+      "origin": "agent_observed",
+      "recordedDate": "2026-12-03",
+      "statement": "D3 staging blocker resolved for owner-local guarded application only. Owner approved strengthened exact two-file plan; native apply exit0, independently verified both proposed source fingerprints and retained journal, both full sequential suites pass. Original failed attempt preserved. Ordinary development token is not granted staging rights.",
+      "supersedes": "d3-pending"
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "7153f47182118b1adef8f68a19d08b7b0169b0f9545fac87f61b276f5da038eb",
+          "path": "out/agent-handoffs/knowledge-owner-local-20261203/host-account-observation.json"
+        },
+        {
+          "blake3": "ab8748897c9258b5c992162acecc59a22b027efcae264384b838b0aaf8c1c4c8",
+          "path": "CLI/src/AgentProtectedHostLaunch.cpp"
+        },
+        {
+          "blake3": "686560bb174e2550c9986a50ec73a994aba3f2baff813b58f97c569b6754304a",
+          "path": "CLI/src/AgentLocalPipe.cpp"
+        }
+      ],
+      "id": "host-integration-v2",
+      "kind": "blocker",
+      "origin": "agent_observed",
+      "recordedDate": "2026-12-03",
+      "statement": "Dedicated standard host account exists and owner-reported native account and storage fixture checks passed. Actual storage enrollment, trusted executable and configuration installation, one-shot serving launcher, distinct qualified peer account and cross-account transport remain open. Existing 5s response deadline is unsuitable for unbounded interactive review; retain independent exact owner approval. No production activation.",
+      "supersedes": "host-integration"
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "611bc212f33dccbc00495d78aa2a3cca76420c5237ca07aab92a80e2163a99bb",
+          "path": "CLI/src/ProjectKnowledgeMain.cpp"
+        },
+        {
+          "blake3": "92b4eae958fc7f2edfbcd49c4a8b6ae45d677216a13b3a63a1481a23975ae61f",
+          "path": "Tests/scripts/ProjectKnowledgeTests.cmake"
+        }
+      ],
+      "id": "knowledge-policy-v2",
+      "kind": "decision",
+      "origin": "documented",
+      "recordedDate": "2026-12-03",
+      "statement": "Preserve earlier records exactly, append evidence-bound same-kind supersessions, and require fresh guarded publication. Byte matches do not establish truth, authentication or authority. Superseded historical evidence may remain stale.",
+      "supersedes": "knowledge-policy"
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "53f60c68c8d6c7da516340c08435c684a4b69a66322fb5aed5c08cbf119491dd",
+          "path": "out/agent-handoffs/endlessengine-task144c-20261203/qualification-receipt.json"
+        }
+      ],
+      "id": "engine-resumption-v2",
+      "kind": "next_task",
+      "origin": "documented",
+      "recordedDate": "2026-12-03",
+      "statement": "EndlessEngine Task144C and scheduled distance adapter qualified 131/131 Debug and Release; next Task144D integrated resource admission and composite scheduled distance plus thermal kernels. Distance primary, host headroom secondary. Recheck current engine roadmap before modifying; protected host deployment and reliability work remain separate.",
+      "supersedes": "engine-resumption"
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "7487e18098db4feb892fe510dfbafe52dcef334bce482d1c1a872260dff864d3",
+          "path": "CLI/CMakeLists.txt"
+        },
+        {
+          "blake3": "d81ea5e88d2743663f0edf654d7e30666dd2e81272616fe787f14acd3ecaa4e3",
+          "path": "CLI/include/BootstrapForge/CLI/InspectionClient.hpp"
+        },
+        {
+          "blake3": "87f5016db1cd9edf8f01ae4ef228b9392fd07ff951dc4cb9e40fefda0b371f15",
+          "path": "docs/AgentWorkPackage.md"
+        },
+        {
+          "blake3": "5ef770363a199b135d17d85c53aa9180d1b07edece67f8e3b757c280433c9253",
+          "path": "docs/AdaptiveSchedule.md"
+        }
+      ],
+      "id": "native-architecture-v3",
+      "kind": "architecture",
+      "origin": "documented",
+      "recordedDate": "2026-12-05",
+      "statement": "Native C++23 CLI Core shares Architecture, Application and Infrastructure. Windows graph tool provides bounded cooperative task, qualification, index, work-package, profiling and advisory scheduling operations. Finite inspection client stops unsent suffix on native failure when requested. Read-only evidence and native execution authority remain separate.",
+      "supersedes": "native-architecture-v2"
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "7ee47125f75786fe976bf0003c9940dc90e1a74f9d7e5127a17b461ab4f3a97d",
+          "path": "CLI/src/AgentLocalPipe.cpp"
+        },
+        {
+          "blake3": "ab8748897c9258b5c992162acecc59a22b027efcae264384b838b0aaf8c1c4c8",
+          "path": "CLI/src/AgentProtectedHostLaunch.cpp"
+        },
+        {
+          "blake3": "7153f47182118b1adef8f68a19d08b7b0169b0f9545fac87f61b276f5da038eb",
+          "path": "out/agent-handoffs/knowledge-owner-local-20261203/host-account-observation.json"
+        }
+      ],
+      "id": "host-integration-v3",
+      "kind": "blocker",
+      "origin": "documented",
+      "recordedDate": "2026-12-05",
+      "statement": "Current local pipe source retains bounded 5000 ms I/O and peer-token checks; protected host launcher and preflight contracts remain separate from approval. No actual cross-account transport, production host activation or Codex delivery is asserted by this refresh. Keep trusted local approvals, independent account/provenance and deployment gates.",
+      "supersedes": "host-integration-v2"
+    },
+    {
+      "evidence": [
+        {
+          "blake3": "48239b34874dfbc5892b4443dc443831800647899afe02ba62467268fbcfbfc2",
+          "path": "out/agent-handoffs/ee146g2-frame-20261205/qualification-receipt.json"
+        },
+        {
+          "blake3": "d5051015bf72991f1bb8189d9e83428dcd5e3b5d5c210dbcff4f4d30983f7183",
+          "path": "out/agent-handoffs/ee146g2-frame-20261205/NEXT-BODY-VIEW.md"
+        }
+      ],
+      "id": "engine-resumption-v3",
+      "kind": "next_task",
+      "origin": "documented",
+      "recordedDate": "2026-12-05",
+      "statement": "EndlessEngine EE-146G.2 frame-only shared immutable body storage qualified in retained evidence. Resume EE-146G.3a borrowed immutable body view, then EE-146G.3b bounded sparse immutable body/page sharing after current roadmap and fingerprints revalidated. Distance primary, host headroom secondary; preserve owning snapshot/history contracts until explicit migration.",
+      "supersedes": "engine-resumption-v2"
+    }
+  ],
+  "revision": 3,
+  "schemaVersion": 1
+}

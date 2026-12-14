@@ -1,0 +1,13 @@
+if(NOT DEFINED TEST_EXECUTABLE OR NOT DEFINED TEST_ROOT)
+    message(FATAL_ERROR "TEST_EXECUTABLE and TEST_ROOT required")
+endif()
+string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef suffix)
+set(root "${TEST_ROOT}-${suffix}")
+file(MAKE_DIRECTORY "${root}")
+execute_process(COMMAND "${TEST_EXECUTABLE}" qualify "${root}"
+    RESULT_VARIABLE code OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 30)
+if(NOT "${code}" STREQUAL "0")
+    message(FATAL_ERROR "${code}\n${output}\n${error}\nFixture retained: ${root}")
+endif()
+message(STATUS "${output}")
+file(REMOVE_RECURSE "${root}")

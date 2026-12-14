@@ -40,14 +40,19 @@ namespace BootstrapForge::Architecture::Parsing
 
             ParseFailure(
                 SourceSpan span,
-                std::string message);
+                std::string message,
+                std::string code = "COMMAND_SYNTAX_ERROR");
 
             [[nodiscard]]
             const SourceSpan& Span() const noexcept;
 
+            [[nodiscard]]
+            const std::string& Code() const noexcept;
+
         private:
 
             SourceSpan m_span;
+            std::string m_code;
         };
 
         [[nodiscard]]
@@ -65,6 +70,12 @@ namespace BootstrapForge::Architecture::Parsing
 
         [[nodiscard]]
         std::unique_ptr<AST::RemoveFileNode> ParseRemoveFile();
+
+        [[nodiscard]]
+        std::unique_ptr<AST::EditFileNode> ParseEditFile();
+
+        [[nodiscard]]
+        std::string ParseRawStringLiteral(SourceLocation& end);
 
         [[nodiscard]]
         std::string ParseName();

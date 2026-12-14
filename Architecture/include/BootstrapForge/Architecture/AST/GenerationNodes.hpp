@@ -182,4 +182,68 @@ namespace BootstrapForge::Architecture::AST
         std::string m_name;
     };
 
+    enum class EditOperationKind
+    {
+        Replace,
+        InsertBefore,
+        InsertAfter,
+        RemoveText
+    };
+
+    struct EditDeclaration
+    {
+        EditOperationKind Kind = EditOperationKind::Replace;
+        std::string Search;
+        std::string Content;
+        Parsing::SourceSpan Span;
+    };
+
+    class EditFileNode final : public Node
+    {
+    public:
+
+        EditFileNode(
+            std::string name,
+            std::vector<EditDeclaration> edits,
+            Parsing::SourceSpan span,
+            std::optional<std::string> expectedSourceFingerprint = std::nullopt)
+            :
+            Node(span),
+            m_name(std::move(name)),
+            m_edits(std::move(edits)),
+            m_expectedSourceFingerprint(std::move(expectedSourceFingerprint))
+        {
+        }
+
+        [[nodiscard]]
+        const std::string& Name() const noexcept
+        {
+            return m_name;
+        }
+
+        [[nodiscard]]
+        const std::vector<EditDeclaration>& Edits() const noexcept
+        {
+            return m_edits;
+        }
+
+        [[nodiscard]]
+        const std::optional<std::string>& ExpectedSourceFingerprint() const noexcept
+        {
+            return m_expectedSourceFingerprint;
+        }
+
+        [[nodiscard]]
+        const char* KindName() const noexcept override
+        {
+            return "EditedFile";
+        }
+
+    private:
+
+        std::string m_name;
+        std::vector<EditDeclaration> m_edits;
+        std::optional<std::string> m_expectedSourceFingerprint;
+    };
+
 } // namespace BootstrapForge::Architecture::AST

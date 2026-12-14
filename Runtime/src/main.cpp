@@ -32,6 +32,8 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <span>
+#include <string_view>
 #include <type_traits>
 #include <variant>
 
@@ -39,6 +41,44 @@ using namespace BootstrapForge;
 
 namespace
 {
+    // Fixed in-memory exercise of the packaged runtime. Never constructs a
+    // RuntimeWorkspace, scanner or physical execution backend.
+    int StartupSmoke()
+    {
+        try
+        {
+            Infrastructure::Cryptography::Hashing::Blake3Hasher hasher;
+            const std::string_view empty;
+            if (hasher.Compute(std::as_bytes(std::span(empty.data(), empty.size()))).ToHex() !=
+                "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262")
+                return EXIT_FAILURE;
+            Application::Identity::ResourceFactory resources(hasher);
+            Application::Identity::RelationshipFactory relationships(hasher);
+            Application::Mapping::ManifestMapper mapper(resources, relationships);
+            Infrastructure::Deserialization::JsonManifestDeserializer deserializer;
+            const auto desired = mapper.Map(deserializer.Deserialize(R"json({
+                "version":1,"resources":[{"id":"smoke-dir","path":"/smoke","kind":"directory"}],
+                "relationships":[]
+            })json"));
+            const Domain::Models::ArchitectureModel current;
+            Engine::Reconciliation::ArchitectureReconciler reconciler;
+            const auto plan = reconciler.Reconcile(desired, current);
+            Engine::Scheduler::ExecutionScheduler scheduler;
+            const auto scheduled = scheduler.Schedule(plan);
+            if (desired.Resources().size() != 1 || plan.Operations().size() != 1 ||
+                scheduled.Operations().size() != 1 ||
+                !reconciler.Reconcile(desired, desired).Operations().empty())
+                return EXIT_FAILURE;
+            const auto* operation = std::get_if<Domain::Operations::Operation>(&scheduled.Operations().front());
+            if (!operation || operation->Kind() != Domain::Operations::OperationKind::Create ||
+                operation->Resource().Path().ToString() != "/smoke")
+                return EXIT_FAILURE;
+            std::cout << "BOOTSTRAPFORGE_RUNTIME_SMOKE_OK\n";
+            return EXIT_SUCCESS;
+        }
+        catch (...) { return EXIT_FAILURE; }
+    }
+
     const char* OperationKindName(
         Domain::Operations::OperationKind kind) noexcept
     {
@@ -154,6 +194,21 @@ int main(
     int argc,
     char* argv[])
 {
+    // Diagnostic must dispatch before any legacy workspace discovery.
+    if (argc >= 2 && std::string_view(argv[1]).starts_with("--"))
+    {
+        if (argc == 2 && std::string_view(argv[1]) == "--startup-smoke")
+            return StartupSmoke();
+        if (argc == 2 && std::string_view(argv[1]) == "--help")
+        {
+            std::cout << "BootstrapForge.Runtime (legacy developer harness)\n"
+                "  --startup-smoke  Fixed in-memory diagnostic; no workspace writes.\n"
+                "  Legacy execution discovers the source repository and may mutate its Workspace/current.\n";
+            return EXIT_SUCCESS;
+        }
+        std::cerr << "Unsupported runtime diagnostic arguments.\n";
+        return 2;
+    }
     Runtime::RuntimeOptions options(
         argc,
         argv);

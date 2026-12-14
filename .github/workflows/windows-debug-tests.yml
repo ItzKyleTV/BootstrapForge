@@ -1,0 +1,257 @@
+name: Windows Debug and Release build and tests
+
+on:
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-debug:
+    name: Windows 2022 x64 / ${{ matrix.configuration }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+    env:
+      CONFIGURATION: ${{ matrix.configuration }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Prepare diagnostic log directory
+        shell: pwsh
+        run: |
+          $configurationTag = $env:CONFIGURATION
+          $logDirectory = Join-Path $env:RUNNER_TEMP "bootstrapforge-ci-logs-$configurationTag"
+          New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+          Set-Content -LiteralPath (Join-Path $logDirectory 'workflow.log') -Value "Windows $env:CONFIGURATION CI initialized."
+          Set-Content -LiteralPath (Join-Path $logDirectory 'configure.log') -Value 'Configure was not reached. See build-and-test.log and workflow.log.'
+          Set-Content -LiteralPath (Join-Path $logDirectory 'build.log') -Value 'Build was not reached. See build-and-test.log and workflow.log.'
+          Set-Content -LiteralPath (Join-Path $logDirectory 'ctest.log') -Value 'CTest was not reached. See build-and-test.log and workflow.log.'
+          Set-Content -LiteralPath (Join-Path $logDirectory 'build-and-test.log') -Value 'Build helper was not reached.'
+          Set-Content -LiteralPath (Join-Path $logDirectory 'exit-code.txt') -Value 'Build helper exit code: not reached.'
+
+      - name: Install Qt 6.11.2 for MSVC 2022 x64
+        id: qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: '6.11.2'
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          archives: qtbase
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@f383b3c7d9658e881bd8ce8810057393bd934ee1
+          dir: ${{ runner.temp }}/qt
+
+      - name: Record Qt installation
+        shell: pwsh
+        env:
+          QT_ROOT: ${{ steps.qt.outputs.qt-root-dir }}
+        run: |
+          $configurationTag = $env:CONFIGURATION
+          $workflowLog = Join-Path (Join-Path $env:RUNNER_TEMP "bootstrapforge-ci-logs-$configurationTag") 'workflow.log'
+          Add-Content -LiteralPath $workflowLog -Value "Qt root: $env:QT_ROOT"
+          Add-Content -LiteralPath $workflowLog -Value 'Qt version: 6.11.2'
+          Add-Content -LiteralPath $workflowLog -Value 'Qt architecture: win64_msvc2022_64; archive: qtbase (Core, Gui, Widgets)'
+          Add-Content -LiteralPath $workflowLog -Value "Configuration: $env:CONFIGURATION"
+
+      - name: Use isolated local test workspace roots
+        shell: pwsh
+        run: |
+          $userTempRoot = Join-Path $env:LOCALAPPDATA 'Temp'
+          $tempRoot = Join-Path $userTempRoot "bootstrapforge-ci-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT-$env:CONFIGURATION"
+          New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
+          @(
+            "TEMP=$tempRoot"
+            "TMP=$tempRoot"
+          ) | Add-Content -LiteralPath $env:GITHUB_ENV
+          $workflowLog = Join-Path (Join-Path $env:RUNNER_TEMP "bootstrapforge-ci-logs-$env:CONFIGURATION") 'workflow.log'
+          Add-Content -LiteralPath $workflowLog -Value "Fixture TEMP/TMP root with inherited profile ACLs: $tempRoot"
+
+      - name: Build ${{ matrix.configuration }} and run all CTest cases
+        shell: pwsh
+        env:
+          QT_ROOT: ${{ steps.qt.outputs.qt-root-dir }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $configurationTag = $env:CONFIGURATION
+          $logDirectory = Join-Path $env:RUNNER_TEMP "bootstrapforge-ci-logs-$configurationTag"
+          $fullLog = Join-Path $logDirectory 'build-and-test.log'
+          $attempt = if ([string]::IsNullOrWhiteSpace($env:GITHUB_RUN_ATTEMPT)) { '1' } else { $env:GITHUB_RUN_ATTEMPT }
+          $buildRoot = Join-Path $env:RUNNER_TEMP "bootstrapforge-q19-$env:GITHUB_RUN_ID-$attempt-$configurationTag"
+          $helper = Join-Path $env:GITHUB_WORKSPACE 'Build-And-Test.ps1'
+          Add-Content -LiteralPath (Join-Path $logDirectory 'workflow.log') -Value "Build root: $buildRoot"
+          Add-Content -LiteralPath (Join-Path $logDirectory 'workflow.log') -Value "Helper: $helper"
+
+          & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $helper -QtRoot $env:QT_ROOT -Configuration $env:CONFIGURATION -BuildRoot $buildRoot -Parallelism 8 2>&1 | Tee-Object -FilePath $fullLog
+          $helperExitCode = $LASTEXITCODE
+          Set-Content -LiteralPath (Join-Path $logDirectory 'exit-code.txt') -Value "Build helper exit code: $helperExitCode"
+
+          $lines = @(Get-Content -LiteralPath $fullLog)
+          $configureIndex = -1
+          $buildIndex = -1
+          $ctestIndex = -1
+          for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($configureIndex -lt 0 -and $lines[$i] -like 'Configure argv:*') { $configureIndex = $i }
+            if ($buildIndex -lt 0 -and $lines[$i] -like 'Build argv:*') { $buildIndex = $i }
+            if ($ctestIndex -lt 0 -and $lines[$i] -like 'CTest argv:*') { $ctestIndex = $i }
+          }
+
+          if ($configureIndex -ge 0) {
+            $configureEnd = if ($buildIndex -gt $configureIndex) { $buildIndex - 1 } else { $lines.Count - 1 }
+            Set-Content -LiteralPath (Join-Path $logDirectory 'configure.log') -Value $lines[$configureIndex..$configureEnd]
+          }
+          if ($buildIndex -ge 0) {
+            $buildEnd = if ($ctestIndex -gt $buildIndex) { $ctestIndex - 1 } else { $lines.Count - 1 }
+            Set-Content -LiteralPath (Join-Path $logDirectory 'build.log') -Value $lines[$buildIndex..$buildEnd]
+          }
+          if ($ctestIndex -ge 0) {
+            Set-Content -LiteralPath (Join-Path $logDirectory 'ctest.log') -Value $lines[$ctestIndex..($lines.Count - 1)]
+          }
+
+          Add-Content -LiteralPath (Join-Path $logDirectory 'workflow.log') -Value "Build helper exit code: $helperExitCode"
+          if ($helperExitCode -ne 0) {
+            exit $helperExitCode
+          }
+
+      - name: Stage tested Release preview payload
+        if: matrix.configuration == 'Release'
+        shell: pwsh
+        run: |
+          $attempt = if ([string]::IsNullOrWhiteSpace($env:GITHUB_RUN_ATTEMPT)) { '1' } else { $env:GITHUB_RUN_ATTEMPT }
+          $buildRoot = Join-Path $env:RUNNER_TEMP "bootstrapforge-q19-$env:GITHUB_RUN_ID-$attempt-Release"
+          $packageRoot = Join-Path $env:RUNNER_TEMP "bootstrapforge-preview-stage-$env:GITHUB_RUN_ID-$attempt"
+          $clientDir = Join-Path $buildRoot 'client-package\Release'
+          $launcher = Join-Path $buildRoot 'launcher-bin\Release\BootstrapForge.exe'
+          $cli = Join-Path $buildRoot 'bin\Release\BootstrapForgeCLI.exe'
+          foreach ($required in @($clientDir, $launcher, $cli)) {
+            if (-not (Test-Path -LiteralPath $required)) {
+              throw "Tested Release build output is missing: $required"
+            }
+          }
+          $stageScript = Join-Path $env:GITHUB_WORKSPACE 'Tests/scripts/StageClientDistribution.cmake'
+          $cmake = (Get-Command cmake -ErrorAction Stop).Source
+          $stageArguments = @(
+            "-DCLIENT_DIR=$clientDir"
+            "-DLAUNCHER=$launcher"
+            "-DCLI=$cli"
+            '-DCONFIGURATION=Release'
+            "-DPACKAGE_ROOT=$packageRoot"
+            '-P'
+            $stageScript
+          )
+          $recordedArgv = @($cmake) + $stageArguments
+          Write-Host ('Release staging argv: ' + (ConvertTo-Json -InputObject $recordedArgv -Compress))
+          & $cmake @stageArguments
+          $stageExitCode = $LASTEXITCODE
+          if ($stageExitCode -ne 0) {
+            exit $stageExitCode
+          }
+          [IO.File]::WriteAllText(
+            (Join-Path $packageRoot 'Q23-WORKFLOW-COMMIT.txt'),
+            $env:GITHUB_SHA + [Environment]::NewLine,
+            [Text.UTF8Encoding]::new($false)
+          )
+
+      - name: Upload tested Release preview staging payload
+        if: matrix.configuration == 'Release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bootstrapforge-preview-stage-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/bootstrapforge-preview-stage-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload ${{ matrix.configuration }} configure, build, and CTest logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-2022-${{ matrix.configuration }}-diagnostics
+          path: ${{ runner.temp }}/bootstrapforge-ci-logs-${{ matrix.configuration }}/
+          if-no-files-found: warn
+          retention-days: 14
+  package-source:
+    name: Package tested source
+    needs: windows-debug
+    runs-on: windows-2022
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out the workflow-tested ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Test source package contents
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $testScript = Join-Path $env:GITHUB_WORKSPACE 'Tests/scripts/PackageSourceArchiveTests.ps1'
+          & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $testScript -RepositoryRoot $env:GITHUB_WORKSPACE
+          $testExitCode = $LASTEXITCODE
+          if ($testExitCode -ne 0) {
+            exit $testExitCode
+          }
+
+      - name: Create versioned source ZIP and SHA-256 manifest
+        id: package
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $outputDirectory = Join-Path $env:RUNNER_TEMP "bootstrapforge-source-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $packageScript = Join-Path $env:GITHUB_WORKSPACE 'Scripts/Package-SourceArchive.ps1'
+          $result = & $packageScript -RepositoryRoot $env:GITHUB_WORKSPACE -Commit $env:GITHUB_SHA -OutputDirectory $outputDirectory
+          "version=$($result.Version)" >> $env:GITHUB_OUTPUT
+          "outputDirectory=$outputDirectory" >> $env:GITHUB_OUTPUT
+
+      - name: Upload source archive and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bootstrapforge-source-${{ steps.package.outputs.version }}
+          path: ${{ runner.temp }}/bootstrapforge-source-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Download tested Release preview staging payload
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bootstrapforge-preview-stage-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/bootstrapforge-preview-stage-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Test Release preview package contents
+        shell: pwsh
+        run: |
+          $testScript = Join-Path $env:GITHUB_WORKSPACE 'Tests/scripts/PackageReleasePreviewTests.ps1'
+          & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $testScript -RepositoryRoot $env:GITHUB_WORKSPACE
+          $testExitCode = $LASTEXITCODE
+          if ($testExitCode -ne 0) {
+            exit $testExitCode
+          }
+
+      - name: Create tested Release preview ZIP and SHA-256 manifest
+        id: preview
+        shell: pwsh
+        run: |
+          $attempt = if ([string]::IsNullOrWhiteSpace($env:GITHUB_RUN_ATTEMPT)) { '1' } else { $env:GITHUB_RUN_ATTEMPT }
+          $stagingDirectory = Join-Path $env:RUNNER_TEMP "bootstrapforge-preview-stage-$env:GITHUB_RUN_ID-$attempt"
+          $outputDirectory = Join-Path $env:RUNNER_TEMP "bootstrapforge-preview-output-$env:GITHUB_RUN_ID-$attempt"
+          $packageScript = Join-Path $env:GITHUB_WORKSPACE 'Scripts/Package-ReleasePreview.ps1'
+          $result = & $packageScript -StagingDirectory $stagingDirectory -Commit $env:GITHUB_SHA -OutputDirectory $outputDirectory
+          "version=$($result.Version)" >> $env:GITHUB_OUTPUT
+
+      - name: Upload runnable Release preview and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bootstrapforge-preview-${{ steps.preview.outputs.version }}
+          path: ${{ runner.temp }}/bootstrapforge-preview-output-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 14

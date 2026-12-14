@@ -1,3 +1,0 @@
-C:/EndlessProjects/BootstrapForge/out/build/vs2022-debug/_deps/blake3-subbuild/CMakeFiles/blake3-populate.dir
-C:/EndlessProjects/BootstrapForge/out/build/vs2022-debug/_deps/blake3-subbuild/CMakeFiles/ALL_BUILD.dir
-C:/EndlessProjects/BootstrapForge/out/build/vs2022-debug/_deps/blake3-subbuild/CMakeFiles/ZERO_CHECK.dir

@@ -15,7 +15,24 @@ namespace BootstrapForge::Application::Generation
     {
         Directory,
         File,
-        RemoveFile
+        RemoveFile,
+        EditFile
+    };
+
+    enum class GenerationEditKind
+    {
+        Replace,
+        InsertBefore,
+        InsertAfter,
+        RemoveText
+    };
+
+    struct GenerationEditOperation
+    {
+        GenerationEditKind Kind = GenerationEditKind::Replace;
+        std::string Search;
+        std::string Content;
+        Architecture::Parsing::SourceSpan Span;
     };
 
     struct GenerationPlanEntry
@@ -24,6 +41,8 @@ namespace BootstrapForge::Application::Generation
         std::filesystem::path RelativePath;
         std::optional<std::string> Content;
         Architecture::Parsing::SourceSpan Span;
+        std::vector<GenerationEditOperation> Edits;
+        std::optional<std::string> ExpectedSourceFingerprint;
     };
 
     class GenerationPlan final

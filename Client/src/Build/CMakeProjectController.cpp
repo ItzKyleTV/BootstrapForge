@@ -1,5 +1,7 @@
 #include <BootstrapForge/Client/Build/CMakeProjectController.hpp>
+#include <BootstrapForge/Client/Build/CTestRunArguments.hpp>
 
+#include <QByteArray>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -15,12 +17,22 @@
 
 #include <algorithm>
 
-#ifndef BOOTSTRAPFORGE_QT6_CMAKE_DIR
-#define BOOTSTRAPFORGE_QT6_CMAKE_DIR ""
+#ifndef BOOTSTRAPFORGE_QT6_CMAKE_DIR_UTF8_HEX
+#define BOOTSTRAPFORGE_QT6_CMAKE_DIR_UTF8_HEX ""
 #endif
 
 namespace BootstrapForge::Client::Build
 {
+    namespace
+    {
+        QString CompiledQt6CMakeDirectory()
+        {
+            const QByteArray encodedPath = QByteArray::fromHex(
+                QByteArray(BOOTSTRAPFORGE_QT6_CMAKE_DIR_UTF8_HEX));
+            return QString::fromUtf8(encodedPath.constData(), encodedPath.size());
+        }
+    }
+
     CMakeProjectController::CMakeProjectController(
         QObject* parent)
         :
@@ -150,7 +162,7 @@ namespace BootstrapForge::Client::Build
             QStringLiteral("tools/qt6CMakeDirectory")).toString();
         if (qtDirectory.isEmpty())
         {
-            qtDirectory = QString::fromUtf8(BOOTSTRAPFORGE_QT6_CMAKE_DIR);
+            qtDirectory = CompiledQt6CMakeDirectory();
         }
         const bool qtAvailable = !qtDirectory.isEmpty() && QFileInfo(
             QDir(qtDirectory).filePath(QStringLiteral("Qt6Config.cmake"))).isFile();
@@ -289,8 +301,26 @@ namespace BootstrapForge::Client::Build
         BeginRequest(Request::RunTest);
     }
 
-    void CMakeProjectController::RunAllTests()
+    void CMakeProjectController::RunAllTests(
+        int maximumParallelTests)
     {
+        if (m_busy)
+        {
+            return;
+        }
+
+        if (maximumParallelTests < MinimumRunAllTestsParallelism ||
+            maximumParallelTests > MaximumRunAllTestsParallelism)
+        {
+            emit OutputReceived(QStringLiteral(
+                "[ERROR] Maximum test parallelism must be between %1 and %2.\n")
+                .arg(MinimumRunAllTestsParallelism)
+                .arg(MaximumRunAllTestsParallelism));
+            emit OperationFinished(QStringLiteral("Tests"), false);
+            return;
+        }
+
+        m_maximumParallelTests = maximumParallelTests;
         BeginRequest(Request::RunAllTests);
     }
 
@@ -494,7 +524,7 @@ namespace BootstrapForge::Client::Build
             QStringLiteral("tools/qt6CMakeDirectory")).toString().trimmed();
         if (qt6CMakeDirectory.isEmpty())
         {
-            qt6CMakeDirectory = QString::fromUtf8(BOOTSTRAPFORGE_QT6_CMAKE_DIR);
+            qt6CMakeDirectory = CompiledQt6CMakeDirectory();
         }
         qt6CMakeDirectory = QDir::fromNativeSeparators(qt6CMakeDirectory);
         if (!qt6CMakeDirectory.isEmpty() &&
@@ -571,23 +601,16 @@ namespace BootstrapForge::Client::Build
             return;
         }
 
-        QStringList arguments{
-            QStringLiteral("--test-dir"), BuildDirectory(),
-            QStringLiteral("--build-config"), QStringLiteral("Debug"),
-            QStringLiteral("--output-on-failure")
-        };
-
-        if (!runAll)
-        {
-            arguments
-                << QStringLiteral("--tests-regex")
-                << QStringLiteral("^%1$").arg(
-                    QRegularExpression::escape(m_pendingTestName));
-        }
+        const QStringList arguments = Detail::MakeCTestRunArguments(
+            BuildDirectory(),
+            runAll,
+            m_pendingTestName,
+            m_maximumParallelTests);
 
         emit OutputReceived(
             runAll
-                ? QStringLiteral("[TEST] Running all registered tests.\n")
+                ? QStringLiteral("[TEST] Running all registered tests (maximum concurrency: %1).\n")
+                    .arg(m_maximumParallelTests)
                 : QStringLiteral("[TEST] Running %1.\n").arg(m_pendingTestName));
 
         StartProcess(

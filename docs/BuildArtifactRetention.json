@@ -1,0 +1,46 @@
+{
+    "format":  "bootstrapforge-artifact-retention-policy-v1",
+    "mode":  "manual",
+    "automaticMonitoring":  false,
+    "automaticCleanup":  false,
+    "permanentDeletion":  false,
+    "historicalArchiveRoot":  "E:\\EndlessBuilds\\Historical",
+    "newExperimentalBuildRoot":  "E:\\EndlessBuilds\\Experiments",
+    "defaultArchiveExtensions":  [
+                                     ".ilk",
+                                     ".obj",
+                                     ".pdb"
+                                 ],
+    "protectedRoots":  [
+                           "out/build",
+                           "out/agent-handoffs",
+                           "out/ee146g4-bounded-matter-build",
+                           ".bootstrapforge",
+                           "docs"
+                       ],
+    "protectedExtensions":  [
+                                ".exe",
+                                ".dll",
+                                ".lib",
+                                ".cpp",
+                                ".hpp",
+                                ".json",
+                                ".jsonl",
+                                ".log",
+                                ".xml"
+                            ],
+    "requireExplicitHistoricalClassification":  true,
+    "requireIdleBuildAndTest":  true,
+    "requireDirectReferenceReview":  true,
+    "requireCheckpointVerification":  true,
+    "requireManifestSha256":  true,
+    "requireVerifiedCopyBeforeSourceRemoval":  true,
+    "requireDurableJournal":  true,
+    "requireAbsentDestination":  true,
+    "firstReviewRoots":  [
+                             "out/ee146g3b-v8-build",
+                             "out/ee146g4-compound-v2-full-build",
+                             "out/ee146g4-native-key-build"
+                         ],
+    "enforcementImplemented":  false
+}

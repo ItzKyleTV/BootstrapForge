@@ -32,7 +32,16 @@ namespace BootstrapForge::Architecture::Grammar
             Keyword{ "move", TokenKind::KeywordMove },
             Keyword{ "copy", TokenKind::KeywordCopy },
 
-            Keyword{ "include", TokenKind::KeywordInclude }
+            Keyword{ "include", TokenKind::KeywordInclude },
+            Keyword{ "edit", TokenKind::KeywordEdit },
+            Keyword{ "expect", TokenKind::KeywordExpect },
+            Keyword{ "replace", TokenKind::KeywordReplace },
+            Keyword{ "with", TokenKind::KeywordWith },
+            Keyword{ "insert", TokenKind::KeywordInsert },
+            Keyword{ "before", TokenKind::KeywordBefore },
+            Keyword{ "after", TokenKind::KeywordAfter },
+            Keyword{ "content", TokenKind::KeywordContent },
+            Keyword{ "text", TokenKind::KeywordText }
         };
     }
 

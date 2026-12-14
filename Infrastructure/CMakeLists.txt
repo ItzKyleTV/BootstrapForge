@@ -19,6 +19,7 @@ target_sources(
         #
 
         "src/Execution/JsonManifestDeserializer.cpp"
+        src/Validation/DesiredManifestValidator.cpp
 
         #
         # Filesystem
@@ -26,6 +27,14 @@ target_sources(
 
         src/Filesystem/ManifestFileReader.cpp
         src/Filesystem/PhysicalFilesystemScanner.cpp
+        src/Filesystem/PhysicalFilesystemSnapshot.cpp
+
+        #
+        # Reconciliation preview
+        #
+
+        src/Reconciliation/ReconciliationPreview.cpp
+        src/Reconciliation/LiveReconciliationPreview.cpp
 
         #
         # Loading
@@ -41,6 +50,12 @@ target_sources(
         src/Execution/PhysicalExecutionBackend.cpp
 
         src/Generation/GenerationExecutor.cpp
+        src/Generation/ExactByteReplacementPreparation.cpp
+        src/Generation/ExactFileCreationIntentPreparation.cpp
+        src/Generation/ExactDirectoryCreationPlanPreparation.cpp
+        src/Generation/CreationRecoveryCodec.cpp
+        src/Generation/RecoveryJournalCodec.cpp
+        src/Generation/RecoveryJournalStore.cpp
         src/Generation/CodePackageLoader.cpp
 )
 
